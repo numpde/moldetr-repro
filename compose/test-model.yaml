@@ -1,0 +1,17 @@
+# Only the isolated model test project receives public test inputs.
+services:
+  worker:
+    configs:
+      - source: deployment_provider
+        target: /config/provider.toml
+      - source: checkpoint_manifest
+        target: /checks/checkpoints.sha256
+    volumes:
+      - type: bind
+        source: tests/model
+        target: /tests/model
+        read_only: true
+        bind: {create_host_path: false}
+configs:
+  checkpoint_manifest:
+    file: model/checkpoints.sha256

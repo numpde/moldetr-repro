@@ -1,0 +1,96 @@
+services:
+  manual:
+    extends:
+      file: compose/images.yaml
+      service: provider
+    build: !reset null
+    platform: linux/amd64
+    profiles:
+    - manual
+    command:
+    - --config
+    - /config/provider.toml
+    entrypoint:
+    - python
+    - manual.py
+    depends_on:
+    - worker
+    stdin_open: true
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 90s
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: '1'
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m
+    configs:
+    - source: deployment_provider
+      target: /config/provider.toml
+    volumes:
+    - runner:/run/runner:ro
+    pull_policy: never
+  worker:
+    platform: linux/amd64
+    command:
+    - --role
+    - "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}"
+    - --socket
+    - /run/runner/runner.sock
+    - --scratch
+    - /run/runner-scratch
+    - --status-directory
+    - /run/runner-status
+    - --owner-session-lifetime
+    - --startup-seconds
+    - '30'
+    - --terminate-seconds
+    - '10'
+    - --kill-seconds
+    - '5'
+    - --cleanup-seconds
+    - '10'
+    - --
+    - python
+    - -m
+    - provider_core.process_worker
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m
+    - /run/runner-scratch:rw,nosuid,nodev,noexec,size=64m,uid=65532,gid=65532,mode=0700
+    - /run/runner-status:rw,nosuid,nodev,noexec,size=1m,uid=65532,gid=65532,mode=0700
+    volumes:
+    - checkpoints:/checkpoints:ro
+    - runner:/run/runner
+    pull_policy: never
+volumes:
+  runner: {}
