@@ -1,0 +1,8 @@
+# Pinned source and checkpoint preparation for this model.
+services:
+  download:
+    environment:
+      CHECKPOINT_RELEASE_URL: https://huggingface.co/smidooo/moldetr/resolve/537e379d8438739017a8d8920f8013ae8e8dc122
+      CHECKPOINT_RECEIPT_FILE: model_spin_system_ABCDEFG_exp2.pth.sanitized.json
+  sanitize:
+    command: [--extract, model, --inert-global, fastcore.foundation.L]
