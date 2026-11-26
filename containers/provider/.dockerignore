@@ -1,0 +1,13 @@
+# This model's provider application inputs; everything else stays excluded.
+**
+!provider.py
+!manual.py
+!main.py
+!application.py
+!job_input.py
+!prompts/
+!prompts/interpreter.md
+!prompts/tools.toml
+!about/
+!about/provider.md
+!about/hello.md
