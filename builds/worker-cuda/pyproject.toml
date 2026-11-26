@@ -1,0 +1,16 @@
+[project]
+name = "moldetr-worker-cuda"
+version = "1"
+requires-python = "==3.12.16"
+dependencies = [
+    "provider-core[api]==0.7.9",
+    "torch==2.10.0+cu130",
+    "numpy==2.3.5",
+]
+
+[tool.wheelhouse]
+index = "https://pypi.org/simple"
+
+[tool.wheelhouse.sources]
+provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.9/provider_core-0.7.9-py3-none-any.whl", sha256 = "4a3aa87f7d00c4510721acea6f5aa724285d9a26877ab58212eb3533259653a9"}
+torch = {wheel = "https://download.pytorch.org/whl/cu130/torch-2.10.0%2Bcu130-cp312-cp312-manylinux_2_28_x86_64.whl", sha256 = "858f0cbcc78d726fea9499eb3464faa98392fa093845a3262209bd226b7844d6"}
