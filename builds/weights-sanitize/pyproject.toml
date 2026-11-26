@@ -1,5 +1,5 @@
 [project]
-name = "moldetr-weights-sanitize"
+name = "weights-sanitize"
 version = "1"
 requires-python = "==3.12.16"
 dependencies = [
