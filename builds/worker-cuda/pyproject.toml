@@ -3,6 +3,12 @@ name = "moldetr-worker-cuda"
 version = "1"
 requires-python = "==3.12.16"
 dependencies = [
+    # Match the qualified shared runtime baseline in ChefNMR2.
+    "anyio==4.15.1",
+    "pycparser==3.11",
+    "setuptools==78.1.0",
+    "cuda-pathfinder==1.6.0",
+    "filelock==4.1.1",
     "provider-core[api]==0.7.10",
     "torch==2.10.0+cu130",
     "numpy==2.3.5",
