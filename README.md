@@ -50,6 +50,8 @@ remain in the upstream model implementation.
 `make test/unit DOCKER_CONTEXT=<context>` checks preparation against an analytic
 signal and the existing experimental S10 ROI, including equality with upstream
 normalization. It reads only numeric NPZ members with object loading disabled.
+The spectrum is retained in [`tests/fixtures`](tests/fixtures/README.md), with its
+source, checksum and CC BY 4.0 attribution.
 
 ## Local standalone package candidate
 

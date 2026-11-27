@@ -32,7 +32,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: model/upstream/examples/roi_S10_example.npz
+        source: tests/fixtures/moldetr/roi_S10_example.npz
         target: /reference/roi_S10_example.npz
         read_only: true
         bind: {create_host_path: false}
