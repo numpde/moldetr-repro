@@ -1,4 +1,4 @@
-"""Failed retirement blocks replacement; failed tests still clean up their project."""
+"""Failed retirement blocks replacement; failed checks preserve their exit status."""
 
 import json
 import subprocess
@@ -6,18 +6,6 @@ from unittest.mock import patch
 
 from operator_fixtures import RuntimeFixture
 from runtime import Runtime
-
-
-def phase(command):
-    if 'down' in command:
-        return 'cleanup'
-    if '--batch-results' in command:
-        return 'validation'
-    if command[-1] == 'manual':
-        return 'manual'
-    if 'up' in command:
-        return 'startup'
-    return 'inference'
 
 
 class RuntimeAdversarialTests(RuntimeFixture):
@@ -63,33 +51,14 @@ class RuntimeAdversarialTests(RuntimeFixture):
         execute.assert_called_once()
         self.assertIn('ps', execute.call_args.args[0])
 
-    def test_model_failure_retires_project_before_propagating(self):
-        for failed_phase in ('inference', 'startup', 'manual', 'validation'):
-            with self.subTest(failed_phase=failed_phase):
-                runtime = Runtime('unix:///tmp/fake-docker.sock', 'localhost')
-                failure = subprocess.CalledProcessError(7, [failed_phase])
-                failed = False
-
-                def run(command, **kwargs):
-                    nonlocal failed
-                    current = phase(command)
-
-                    if failed:
-                        self.assertEqual(current, 'cleanup', 'A failed test must not start another test stage')
-                    if current == failed_phase:
-                        failed = True
-                        raise failure
-                    return subprocess.CompletedProcess(command, 0, stdout='{"replies": []}\n')
-
-                with patch.object(runtime, 'run', side_effect=run) as execute:
-                    with self.assertRaises(subprocess.CalledProcessError) as caught:
-                        runtime.test_model()
-
-                self.assertIs(caught.exception, failure)
-                commands = [call.args[0] for call in execute.call_args_list]
-                self.assertEqual(phase(commands[-1]), 'cleanup')
-                projects = {command[command.index('--project-name') + 1] for command in commands}
-                self.assertEqual(len(projects), 1)
+    def test_model_failure_is_propagated_without_retry_or_checkpoint_removal(self):
+        runtime = Runtime('unix:///tmp/fake-docker.sock', '')
+        failure = subprocess.CalledProcessError(7, ['model'])
+        with patch.object(runtime, 'run', side_effect=failure) as execute:
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                runtime.test_model()
+        self.assertIs(caught.exception, failure)
+        execute.assert_called_once()
 
     def test_cleanup_failure_is_reported_without_replacing_a_test_failure(self):
         for fail_test in (False, True):
@@ -99,7 +68,7 @@ class RuntimeAdversarialTests(RuntimeFixture):
                 cleanup_failure = subprocess.CalledProcessError(9, ['cleanup'])
 
                 def run(command, **kwargs):
-                    if phase(command) == 'cleanup':
+                    if 'down' in command:
                         raise cleanup_failure
                     if fail_test:
                         raise failure
@@ -107,7 +76,8 @@ class RuntimeAdversarialTests(RuntimeFixture):
 
                 with patch.object(runtime, 'run', side_effect=run):
                     with self.assertRaises(subprocess.CalledProcessError) as caught:
-                        runtime.test_model()
+                        with runtime.isolated() as command:
+                            runtime.run(command + ['run', '--rm', 'manual'])
 
                 self.assertIs(caught.exception, failure if fail_test else cleanup_failure)
                 if fail_test:

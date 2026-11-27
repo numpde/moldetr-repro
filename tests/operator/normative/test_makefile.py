@@ -106,6 +106,15 @@ class MakefileNormativeTests(OperatorFixture):
 
         self.assertEqual(self.python_arguments()[2:5], ['check', '--host', 'unix:///tmp/fake-docker.sock'])
 
+    def test_model_suite_needs_only_an_explicit_engine_and_no_deployment(self):
+        result = self.run_make('test/model', 'DOCKER_CONTEXT=science', cwd='/tmp')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [
+            ['context', 'inspect', 'science', '--format', '{{.Endpoints.docker.Host}}'],
+        ])
+        self.assertEqual(self.python_arguments()[2:], ['test/model', '--host', 'unix:///tmp/fake-docker.sock'])
+
     def test_help_and_dry_run_need_no_selection_or_engine(self):
         help_result = self.run_make('help', cwd='/tmp')
 

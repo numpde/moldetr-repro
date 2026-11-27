@@ -144,12 +144,5 @@ class RuntimeFixture(unittest.TestCase):
 
         (self.root / 'deployments/localhost').mkdir(parents=True)
 
-        cases = self.root / 'tests/model/cases'
-
-        cases.mkdir(parents=True)
-
-        self.batches = [{'requests': ['first', 'second']}, {'requests': ['third']}]
-
-        (cases / 'batch.json').write_text(json.dumps({'batches': self.batches}))
         self.enterContext(patch('runtime.ROOT', self.root))
         self.enterContext(patch.dict(os.environ, IMAGE_NAMESPACE='runtime-fixture'))

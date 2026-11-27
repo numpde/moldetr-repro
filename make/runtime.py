@@ -38,7 +38,7 @@ class Runtime:
 
             raise
 
-    def compose(self, api=False, project=None, model_test=False):
+    def compose(self, api=False, project=None):
         if not self.deployment:
             raise ValueError('Select DEPLOYMENT explicitly for Compose operations')
 
@@ -49,9 +49,6 @@ class Runtime:
 
         if api:
             command += ['-f', str(ROOT / 'compose/provider.yaml'), '-f', str(self.directory / 'provider.yaml')]
-
-        if model_test:
-            command += ['-f', str(ROOT / 'compose/test-model.yaml')]
 
         if project:
             command += ['--project-name', project]
@@ -94,9 +91,9 @@ class Runtime:
         log.info('Provider tests passed')
 
     @contextmanager
-    def isolated(self, model_test=False):
+    def isolated(self):
         project = self.environment['IMAGE_NAMESPACE'] + '-run-' + uuid.uuid4().hex[:12]
-        command = self.compose(project=project, model_test=model_test)
+        command = self.compose(project=project)
         failure = None
 
         try:
@@ -126,23 +123,13 @@ class Runtime:
         log.info('Manual run complete')
 
     def test_model(self):
-        batch_case = json.loads((ROOT / 'tests/model/cases/batch.json').read_text())
-
-        with self.isolated(model_test=True) as command:
-            checker = command + ['run', '--rm', '--no-deps', '-T', '--entrypoint', 'python', 'worker', '-B', '/tests/model/check.py', '--config', '/config/provider.toml', '--manifest', '/checks/checkpoints.sha256']
-
-            log.info('Checking cold and warm upstream inference')
-            self.run(checker + ['--case', '/tests/model/cases/single.json'])
-            log.info('Cold and warm inference completed; starting SDK worker')
-            self.run(command + ['up', '-d', '--no-build', '--pull', 'never', 'worker'])
-            log.info('Checking ordered SDK batches and retirement')
-            manual = self.run(command + ['run', '--rm', '--no-deps', '-T', 'manual'], input=''.join((json.dumps(batch) + '\n') for batch in batch_case['batches']), stdout=subprocess.PIPE, text=True)
-            replies = [json.loads(line) for line in manual.stdout.splitlines()]
-
-            log.info('Validating completed batch results')
-            self.run(checker + ['--case', '/tests/model/cases/batch.json', '--batch-results'], input=json.dumps(replies), text=True)
-
-        log.info('Model and SDK tests passed')
+        log.info('Checking the prepared checkpoint, published S10 predictions and CPU SDK worker')
+        self.run(self.docker + [
+            'compose', '--project-directory', str(ROOT), '--env-file', '/dev/null',
+            '-f', str(ROOT / 'compose/test-model.yaml'),
+            'run', '--rm', '--no-deps', '--pull', 'never', '--interactive=false', '-T', 'model',
+        ])
+        log.info('CPU model and SDK tests passed')
 
 
 def main():

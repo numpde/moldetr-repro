@@ -66,3 +66,17 @@ listing through the existing Wheelhouse lock lane.
 make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
 make test/unit DOCKER_CONTEXT=<context>
 ```
+
+`make test/model DOCKER_CONTEXT=<context>` qualifies the built CPU worker with
+the retained checkpoint prepared by `make weights/download` and
+`make weights/sanitize`. It fails when the image, checkpoint or receipt is
+missing. It runs offline with read-only checkpoint access and needs no API
+deployment or credentials.
+
+The check compares the public S10 spectrum's three detections against upstream's
+published shifts, couplings, linewidths and proton counts. It then requires exact
+agreement between direct inference and SDK process results, checks a warm batch
+with a failed middle entry, and confirms worker exit and scratch release. The
+JSON report includes versions, the prepared checkpoint digest, timings and
+predictions. This qualifies that CPU case; CUDA execution and broader scientific
+accuracy require their own checks.
