@@ -1,5 +1,8 @@
 """Run the model operations through the SDK's native scientific host."""
 
+# TODO: Consider moving generic process/batch setup and entry-codec construction
+# into provider_core, leaving model types and wire-format IDs as declarations.
+
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
