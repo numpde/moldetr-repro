@@ -2,3 +2,4 @@
 !.dockerignore
 !binding.py
 !wire.py
+!input.py

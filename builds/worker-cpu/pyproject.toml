@@ -3,6 +3,12 @@ name = "moldetr-worker-cpu"
 version = "1"
 requires-python = "==3.13.18"
 dependencies = [
+    "nmr-input[scientific]==0.1.0",
+    "nmrglue==0.11",
+    "scipy==1.16.3",
+    "rdkit==2025.9.4",
+    "pillow==13.0.0",
+
     # Match the qualified shared runtime baseline in ChefNMR2.
     "anyio==4.15.1",
     "pycparser==3.11",
@@ -18,3 +24,6 @@ index = "https://pypi.org/simple"
 [tool.wheelhouse.sources]
 provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.10/provider_core-0.7.10-py3-none-any.whl", sha256 = "9402cbf9f28406d6fbe40e16231c0a6fc99a82e02b2adfb5d700e5a474934fd4"}
 torch = {wheel = "https://download.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp313-cp313-linux_x86_64.whl", sha256 = "5dbbdf83caa90d0bcaa50e4933ca424889133b35226db79000877d4ec5d9ea37"}
+
+# Qualified local candidate; replace with its published listing after release.
+nmr-input = {path = "/pool/nmr_input-0.1.0-py3-none-any.whl", sha256 = "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"}

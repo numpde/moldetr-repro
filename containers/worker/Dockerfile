@@ -22,7 +22,7 @@ RUN install -d -m 700 -o 65532 -g 65532 /run/runner \
 
 ARG UPSTREAM_PACKAGE
 COPY --from=upstream ${UPSTREAM_PACKAGE}/ ./${UPSTREAM_PACKAGE}/
-COPY --from=model binding.py wire.py ./
+COPY --from=model binding.py wire.py input.py ./
 
 USER 65532:65532
 

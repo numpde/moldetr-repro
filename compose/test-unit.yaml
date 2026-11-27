@@ -31,3 +31,8 @@ services:
         target: /opt/sanitize/sanitize.py
         read_only: true
         bind: {create_host_path: false}
+      - type: bind
+        source: model/upstream/examples/roi_S10_example.npz
+        target: /reference/roi_S10_example.npz
+        read_only: true
+        bind: {create_host_path: false}

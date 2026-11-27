@@ -1,0 +1,66 @@
+# MolDeTr provider
+
+The provider and worker use the shared provider SDK. `make help` lists the build,
+test and deployment lanes. The CPU worker uses Python 3.13; CUDA uses Python 3.12.
+Each role has a complete Wheelhouse lock under `builds/`.
+
+## Scientific input boundary
+
+`nmr-input` owns source access, discovery, exact selection and scientific decoding.
+[`model/input.py`](model/input.py) owns the conversion into a MolDeTr
+`PredictionRequest`. Run it in the scientific environment, where the shared
+package and scientific libraries are installed. Preserve its `provenance` beside
+the prediction and pass its `request` into the existing `PredictionBatch` path.
+The provider's array-based request contract stays available.
+
+Create an `InputSession` and `SourceAccess`, discover the uploaded bytes, and let
+the caller select an exact representation. Then call:
+
+```python
+from model.input import prepare_selection
+from model.wire import PredictionBatch
+
+prepared = prepare_selection(
+    session, access,
+    context_ref=context,
+    representation_id=selected_id,
+    processing="as_stored",
+    ppm_left=8.0, ppm_right=6.0, frequency_mhz=500.0,
+    sampling="linear", padding_before=512,
+)
+batch = PredictionBatch(requests=[prepared.request])
+```
+
+The region and spectrometer frequency are explicit inputs. Choose a region that
+keeps coupled spin systems together. Sampling modes are:
+
+- `linear`: interpolate a fully covered region of at most 1200 Hz at 5.12
+  points/Hz. It uses `round(width_hz * 5.12)` samples starting at the high-ppm
+  bound; the lower bound is excluded. Leading padding is explicit, and trailing
+  zeros fill the remaining space to 6144 points. Calibration includes both.
+- `as_stored`: preserve an existing uniform 6144-point spectrum. Supply its exact
+  axis bounds and `padding_before=0`. Its measured sampling density and amplitudes
+  pass through unchanged. Upstream validation reports off-grid sampling.
+
+`processing` is the independent shared-package choice: `as_stored` for processed
+spectra or `auto` for supported FIDs. Magnitude output is rejected because
+MolDeTr expects real absorption data. Noise injection and min-max normalization
+remain in the upstream model implementation.
+
+`make test/unit DOCKER_CONTEXT=<context>` checks preparation against an analytic
+signal and the existing experimental S10 ROI, including equality with upstream
+normalization. It reads only numeric NPZ members with object loading disabled.
+
+## Local standalone package candidate
+
+The dependency declarations currently pin a qualified local `nmr-input` wheel.
+Place `nmr_input-0.1.0-py3-none-any.whl` in the selected shared wheel pool with the
+SHA-256 recorded in `builds/worker-*/pyproject.toml`. The candidate is built with
+`make package/build` in the `nmr-input` repository and tested in both Python
+runtimes. Once published, replace the local source with its immutable release
+listing through the existing Wheelhouse lock lane.
+
+```sh
+make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
+make test/unit DOCKER_CONTEXT=<context>
+```
