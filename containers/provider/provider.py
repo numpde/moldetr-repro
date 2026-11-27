@@ -1,8 +1,5 @@
 """Run the model operations through the SDK's native scientific host."""
 
-# TODO: Consider moving generic process/batch setup and entry-codec construction
-# into provider_core, leaving model types and wire-format IDs as declarations.
-
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -12,9 +9,9 @@ from provider_core.execution_setup import ExecutionSettings
 from provider_core.process_call import ProcessCall
 
 if __package__:
-    from model.binding import Inference, construct, batch_operation, batch_type, batch_entry_codec
+    from model.binding import Inference, construct
 else:
-    from binding import Inference, construct, batch_operation, batch_type, batch_entry_codec
+    from binding import Inference, construct
 
 
 @dataclass
@@ -34,27 +31,16 @@ def open_provider(deployment: dict) -> AbstractAsyncContextManager[Provider]:
         contribution_type=Inference,
         constructor=construct,
         startup=deployment["model"],
-        method=batch_operation,
+        method=Inference.predict_batch,
     )
 
-    batches = batch_requests(inference, policy=BatchPolicy(**deployment["batch"]))
+    policy = BatchPolicy(**deployment["batch"])
 
-    return _started_provider(Provider(inference=inference, offering=deployment["offering"], batches=batches))
-
-
-def batch_requests(inference, *, policy):
-    """The binding owns the wire schema; the SDK owns collection, routing and settlement."""
-
-    return BatchCall(
-        call=inference,
-        policy=policy,
-        entry_codec=batch_entry_codec(),
-        pack=lambda requests: batch_type(requests=list(requests)),
-        unpack=lambda batch_result: batch_result.replies,
-    )
+    return _started_provider(inference, offering=deployment["offering"], policy=policy)
 
 
 @asynccontextmanager
-async def _started_provider(provider: Provider) -> AsyncIterator[Provider]:
-    async with provider.inference:
-        yield provider
+async def _started_provider(inference, *, offering, policy) -> AsyncIterator[Provider]:
+    async with inference:
+        batches = BatchCall.from_dataclass(call=inference, policy=policy)
+        yield Provider(inference=inference, offering=offering, batches=batches)
