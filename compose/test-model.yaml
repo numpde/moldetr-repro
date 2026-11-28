@@ -21,9 +21,15 @@ services:
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m"]
     environment:
       PROVIDER_CORE_IN_CONTAINER: "1"
+      PYTHONPATH: /opt/inference:/opt/provider
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
     volumes:
+      - type: bind
+        source: containers/provider/job_input.py
+        target: /opt/provider/job_input.py
+        read_only: true
+        bind: {create_host_path: false}
       - type: volume
         source: checkpoints
         target: /checkpoints

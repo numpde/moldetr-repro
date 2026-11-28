@@ -1,7 +1,7 @@
 """Qualify prepared release weights against published S10 results and the SDK.
 
 Run through make test/model. The CPU image supplies the actual binding and model;
-only public reference data and this test are mounted from the checkout. Missing
+Public reference data, this test and the JobInput adapter are mounted from the checkout. Missing
 checkpoints are failures, so a green result always includes real inference.
 """
 
@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 import hashlib
 import importlib.metadata
 import json
+import os
 import pathlib
 import platform
 import subprocess
@@ -20,6 +21,10 @@ import unittest
 
 import numpy as np
 import torch
+from provider_core.contribution_errors import CallRejected
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
+from job_input import JobInput, SelectionEvidence
+
 from provider_core.batch_call import BatchCall, BatchPolicy
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.hosting import NotAdmitted, Outcome, observe_cleanup
@@ -30,14 +35,11 @@ from provider_core.upload_file import VerifiedUploadFile
 from binding import Inference, construct
 
 from wire import (
-    InspectionRequest,
     InputSelection,
     ModelFailure,
     PredictionBatch,
     PredictionRequest,
     PredictionResult,
-    PreparationRequest,
-    UploadSources,
 )
 
 
@@ -75,7 +77,23 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 source.name
             )
 
-            sources = UploadSources('job:s10', directory, {'upload:s10': receipt}, 1048576, 1048576)
+            class FixtureAcquisition:
+                job_ref = receipt.job_ref
+
+                async def inspect(self):
+                    return UploadSet(receipt.job_ref, (UploadMember(receipt.upload_ref, 'S10 fixture', receipt.byte_length, receipt.content_hash),))
+
+                async def acquire_file(self, upload_ref, *, directory_fd, retirement_seconds):
+                    descriptor = os.open(receipt.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+
+                    with os.fdopen(descriptor, 'wb') as stream:
+                        stream.write(contents)
+
+                    return receipt
+
+                async def retire(self):
+                    pass
+
             session = RunnerSession.from_config(runner_config)
 
             async with settings.open_contribution(
@@ -84,7 +102,23 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 startup=dict(checkpoint_path=str(checkpoint), device='cpu'),
                 process_session=session,
             ) as (host, hosted):
-                analysis = host.open_analysis(allocations=frozenset({hosted.allocation}))
+                inputs = JobInput(
+                    uploads=FixtureAcquisition(),
+                    directory=pathlib.Path(directory) / 'acquired',
+                    host=host,
+                    contribution=hosted,
+                    operation_policy=settings.operation_policy,
+                    maximum_bytes=1048576,
+                    maximum_total_bytes=1048576,
+                    retirement_seconds=5,
+                )
+
+                await inputs.open()
+                analysis = inputs.analysis
+                evidence = SelectionEvidence('S10 deposit metadata: 500.13 MHz.', 'Complete published padded S10 ROI.')
+
+                def require_execution():
+                    pass
 
                 async def invoke(method, scientific_input, outcome=Outcome.SUCCEEDED):
                     call = hosted.call(method=method)
@@ -117,7 +151,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(cleanup.failures, ())
 
                 try:
-                    inspected = await invoke(Inference.inspect_source, InspectionRequest(sources, 'upload:s10'))
+                    inspected = await inputs.inspect_source('upload:s10', require_execution=require_execution)
                     (representation,) = inspected.inventory['representations']
 
                     selection = InputSelection(
@@ -130,13 +164,12 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                         0
                     )
 
-                    await invoke(
-                        Inference.prepare_input,
-                        PreparationRequest(sources, replace(selection, frequency_mhz=0.)),
-                        outcome=Outcome.REJECTED
-                    )
+                    with self.assertRaises(CallRejected):
+                        await inputs.prepare_input(replace(selection, frequency_mhz=0.), evidence=evidence, require_execution=require_execution)
 
-                    prepared = await invoke(Inference.prepare_input, PreparationRequest(sources, selection))
+                    prepared = await inputs.prepare_input(selection, evidence=evidence, require_execution=require_execution)
+
+                    self.assertEqual(prepared.provenance['selection_evidence'], asdict(evidence))
 
                     self.assertEqual(prepared.prediction_input.amplitudes, amplitudes)
                     self.assertEqual(prepared.provenance['sources'][0]['sha256'], receipt.content_hash)
@@ -158,10 +191,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                             reference['chemical_shift_hz'] * 5.12 / prepared.prediction_input.points_per_hz
                         )
                 finally:
-                    cleanup = await observe_cleanup(analysis.close())
-
-                    self.assertTrue(cleanup.settled)
-                    self.assertEqual(cleanup.failures, ())
+                    await inputs.retire()
+                    self.assertFalse(inputs.workspace.directory.exists())
 
             self.assertEqual(session.retirement.returncode, 0)
             self.assertTrue(session.retirement.scratch_released)

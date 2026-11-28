@@ -18,8 +18,13 @@ services:
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m"]
     environment:
       PROVIDER_CORE_IN_CONTAINER: "1"
-      PYTHONPATH: /tests/unit:/opt/inference:/opt/sanitize
+      PYTHONPATH: /tests/unit:/opt/inference:/opt/sanitize:/opt/provider
     volumes:
+      - type: bind
+        source: containers/provider/job_input.py
+        target: /opt/provider/job_input.py
+        read_only: true
+        bind: {create_host_path: false}
       - type: bind
         source: tests/unit
         target: /tests/unit

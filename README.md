@@ -80,3 +80,14 @@ with a failed middle entry, and confirms worker exit and scratch release. The
 JSON report includes versions, the prepared checkpoint digest, timings and
 predictions. This qualifies that CPU case; CUDA execution and broader scientific
 accuracy require their own checks.
+
+`containers/provider/job_input.py` connects SDK `JobUploads` and `UploadWorkspace`
+to one scientific analysis per Job. It refreshes membership, reuses receipts for
+unchanged Uploads, and retains inspected representation identities across input
+corrections. Preparation records the caller-reviewed frequency and region evidence
+alongside source hashes and processing facts. Retirement joins the analysis before
+removing its source files; an uncertain worker outcome prevents another proposal.
+Composition must provide a private workspace visible to the worker at the same
+absolute path. The adapter is tested through fixture acquisition and real S10
+inference; API consumption, interpreter policy and delivery still need application
+wiring.
