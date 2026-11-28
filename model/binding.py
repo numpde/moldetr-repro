@@ -1,9 +1,10 @@
-"""Connect SDK prediction batches to a resident MolDeTr detector.
+"""Inspect retained Uploads, prepare selections and run MolDeTr prediction batches.
 
 The provider imports this declaration without the scientific stack. Model
 imports and execution happen in the worker. The SDK owns scientific process
-startup, call dispatch and retirement. This module owns resident model state
-and maps predictions to the types declared in wire.py.
+startup, per-analysis sessions, call dispatch and retirement. nmr-input owns
+discovery and decoding; input.py owns calibration. This module connects those
+owners to the types declared in wire.py and retains the resident detector.
 
 Both inference variants use this binding. Device compatibility must be
 tested by executing the built worker image on its target device.
@@ -12,17 +13,42 @@ tested by executing the built worker image on its target device.
 import hashlib
 import json
 import logging
+import os
 import pathlib
+from contextlib import contextmanager
+from dataclasses import asdict
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 import provider_core.scientific as sdk
 from provider_core.attempt_record import MAX_EVIDENCE_BYTES
 from provider_core.diagnostics import describe_core_failure, failure_evidence_json
+from provider_core.contribution_errors import CallRejected
 
 if __package__:
-    from .wire import PredictionBatch, PredictionBatchResult, PredictionResult, ModelFailure
+    from .wire import (
+        InspectionRequest,
+        InspectionResult,
+        PreparationRequest,
+        PreparationResult,
+        PredictionBatch,
+        PredictionBatchResult,
+        PredictionResult,
+        ModelFailure,
+        UploadSources,
+    )
 else:
-    from wire import PredictionBatch, PredictionBatchResult, PredictionResult, ModelFailure
+    from wire import (
+        InspectionRequest,
+        InspectionResult,
+        PreparationRequest,
+        PreparationResult,
+        PredictionBatch,
+        PredictionBatchResult,
+        PredictionResult,
+        ModelFailure,
+        UploadSources,
+    )
 
 if TYPE_CHECKING:
     from torch.nn import Module
@@ -30,8 +56,45 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+class InputAnalysis(sdk.Analysis['Inference']):
+    """Keep discovery identities private to one SDK analysis."""
+
+    def initialize(self) -> None:
+        from nmr_input.session import InputSession
+
+        self.inputs = InputSession()
+
+    def close(self) -> None:
+        self.inputs = None
+
+
+@contextmanager
+def _source_access(sources: UploadSources):
+    """Verify provider-owned files; dispose only this operation's parser scratch."""
+    from provider_core.upload_file import read_upload_files
+    from nmr_input.access import SourceAccess
+
+    descriptor = os.open(sources.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+    try:
+        snapshots = read_upload_files(
+            sources.receipts,
+            job_ref=sources.job_ref,
+            directory_fd=descriptor,
+            maximum_bytes=sources.maximum_bytes,
+            maximum_total_bytes=sources.maximum_total_bytes,
+        )
+    finally:
+        os.close(descriptor)
+
+    with TemporaryDirectory(prefix='moldetr-input-') as directory:
+        yield SourceAccess({ref: snapshot.data for (ref, snapshot) in snapshots.items()}, pathlib.Path(directory))
+
+
 class Inference(sdk.Contribution):
     """Keep one detector resident for the SDK contribution's lifetime."""
+
+    analysis_type = InputAnalysis
 
     def __init__(self, *, checkpoint_path: str, device: str) -> None:
         """Record startup settings; defer loading to the SDK initialize call."""
@@ -88,6 +151,51 @@ class Inference(sdk.Contribution):
         self.model = model
 
         log.info(f"Model ready on {self.device=}")
+
+    @sdk.operation()
+    def inspect_source(self, *, analysis: InputAnalysis, inspection: InspectionRequest) -> InspectionResult:
+        """Discover representations without copying nmr-input's inventory schema."""
+        from nmr_input.errors import InputReadError
+        from nmr_input.refs import SourceRef
+
+        with _source_access(inspection.sources) as access:
+            try:
+                inventory = analysis.inputs.discover(
+                    access,
+                    inspection.sources.job_ref,
+                    SourceRef(inspection.upload_ref, inspection.member),
+                )
+            except InputReadError as error:
+                raise CallRejected(code='input_unreadable', message=str(error)) from error
+
+        return InspectionResult(inventory=inventory)
+
+    @sdk.operation()
+    def prepare_input(self, *, analysis: InputAnalysis, preparation: PreparationRequest) -> PreparationResult:
+        """Resolve this analysis's choice and return input for the prediction batch.
+
+        prepare_selection reports unusable scientific choices as ValueError.
+        Receipt verification stays outside that translation: corrupted or missing
+        retained files are operational failures, not interpreter corrections.
+        """
+
+        if __package__:
+            from .input import prepare_selection
+        else:
+            from input import prepare_selection
+
+        with _source_access(preparation.sources) as access:
+            try:
+                prepared = prepare_selection(
+                    analysis.inputs,
+                    access,
+                    context_ref=preparation.sources.job_ref,
+                    **asdict(preparation.selection),
+                )
+            except ValueError as error:
+                raise CallRejected(code='input_unusable', message=str(error)) from error
+
+        return PreparationResult(prediction_input=prepared.request, provenance=prepared.provenance)
 
     @sdk.operation()
     def predict_batch(self, *, batch: PredictionBatch) -> PredictionBatchResult:
