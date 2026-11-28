@@ -53,14 +53,14 @@ normalization. It reads only numeric NPZ members with object loading disabled.
 The spectrum is retained in [`tests/fixtures`](tests/fixtures/README.md), with its
 source, checksum and CC BY 4.0 attribution.
 
-## Local standalone package candidate
+## Package inputs
 
-The dependency declarations currently pin a qualified local `nmr-input` wheel.
-Place `nmr_input-0.1.0-py3-none-any.whl` in the selected shared wheel pool with the
-SHA-256 recorded in `builds/worker-*/pyproject.toml`. The candidate is built with
-`make package/build` in the `nmr-input` repository and tested in both Python
-runtimes. Once published, replace the local source with its immutable release
-listing through the existing Wheelhouse lock lane.
+The CPU worker pins the published `nmr-input` 0.1.0 and `provider-core` 0.7.10
+wheels by release URL and SHA-256; the provider pins the same SDK release.
+Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
+offline installation. `make lock` refreshes a profile's complete dependency lock
+without downloading wheel payloads. CUDA release adoption remains deferred; its
+declaration and lock retain their earlier candidate inputs.
 
 ```sh
 make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>

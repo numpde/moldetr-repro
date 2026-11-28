@@ -1,8 +1,9 @@
 {
   "metadata": {
+    "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516": "5f83c2b2c0d3379fea7268631b5bec153c1497f007183db0952106ce851fe731",
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
     "19e3d3bb763c56831a8299974e209634d5f065e9cfb4ca67a79730d11bec233a": "bef244ddd8065588ca90f7f72a489eeee30654969860adc7a9aa302de50aff20",
-    "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b": "f515b4a3dbe70bdfabca5d6d182983fcc68d0d91105a611ca142feaa95e016f7",
+    "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4": "b3bddce447095c42be96c8cd8c7a8b72cce2ba390a8a89f95abcf9f2769b5258",
     "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55": "fe2d4fda6199128978779e0cf27f3c045c531863fcdd987eacc74f3a18d41c21",
     "301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e": "d99c0f72a7ab84c924b734018a28a5001505fe0f96280c4462b864313edddb50",
     "3e386e96793c8702ae83d17b853fb93d3e09ef82ec62722e61da5cd22376dcd8": "4444a6b549a8ebb02e1739f4375af7756c841f96f0c31077a183273c7462bd10",
@@ -19,7 +20,6 @@
     "82148ec5bddac30b51a5b3c1945075f896fa022cb93f8e4a01e9f6ee95292c5f": "d4e345f82cb783877d73261f00303577cdf20d13229176c2d03a0a5603cb3ab5",
     "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67": "68c5548fb67c4132a13898d9b31ec50c6bea2abdd915d921f214355c3a6499c8",
     "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f": "68f5a262767510638e9b1933b1493f2baadc9616fe1e696f62aedd59c8c0a37c",
-    "9402cbf9f28406d6fbe40e16231c0a6fc99a82e02b2adfb5d700e5a474934fd4": "b1e67df3cdefc13c41939e44b4b4c2bf4df28f377757b688de6ac11553b06905",
     "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c": "44b66ea444b9c0d19ae94815d356bf047ae6b680c19268b5c265687cd6a81406",
     "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2": "558bafb9093a8e790175d9ecff9688382981d744877dad86fd6770db0f4dc918",
     "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c": "dbd8c14c1e4ca1e0c9824a6dbc7cbbf78884f38eb52d91148cd3025f671e4b85",
@@ -33,7 +33,7 @@
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
     "fb2bb5b557080da398b866408117d98fe9731a12334afd0cdff221b458cdc5dc": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d"
   },
-  "project-sha256": "bf299232a43fde1d37b9c73865fd149177cdb22a8953aadc84bad3941f904581",
+  "project-sha256": "683160289fe1b874a0651fc476985140fc5657b1bb0dc47cbdcd0c132ad76f25",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -265,15 +265,16 @@
         ]
       },
       {
+        "index": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl",
         "name": "nmr-input",
         "version": "0.1.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"
+              "sha256": "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516"
             },
             "name": "nmr_input-0.1.0-py3-none-any.whl",
-            "path": "/pool/nmr_input-0.1.0-py3-none-any.whl"
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl"
           }
         ]
       },
@@ -326,7 +327,7 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "9402cbf9f28406d6fbe40e16231c0a6fc99a82e02b2adfb5d700e5a474934fd4"
+              "sha256": "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4"
             },
             "name": "provider_core-0.7.10-py3-none-any.whl",
             "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.10/provider_core-0.7.10-py3-none-any.whl"
