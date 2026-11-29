@@ -1,39 +1,40 @@
 {
   "metadata": {
-    "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516": "5f83c2b2c0d3379fea7268631b5bec153c1497f007183db0952106ce851fe731",
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
-    "19e3d3bb763c56831a8299974e209634d5f065e9cfb4ca67a79730d11bec233a": "bef244ddd8065588ca90f7f72a489eeee30654969860adc7a9aa302de50aff20",
-    "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4": "b3bddce447095c42be96c8cd8c7a8b72cce2ba390a8a89f95abcf9f2769b5258",
     "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55": "fe2d4fda6199128978779e0cf27f3c045c531863fcdd987eacc74f3a18d41c21",
     "301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e": "d99c0f72a7ab84c924b734018a28a5001505fe0f96280c4462b864313edddb50",
     "3e386e96793c8702ae83d17b853fb93d3e09ef82ec62722e61da5cd22376dcd8": "4444a6b549a8ebb02e1739f4375af7756c841f96f0c31077a183273c7462bd10",
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
+    "457a69a9577064c05a97c41f4e65148652db078a3a509039e64d3467b9e7ef97": "12b4cc61a7fa288cf7667ee3f213786d9619db57fb33ff6f934afbcb5c12ec81",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
     "51d5a8ba2be0bbe440b99d2112604c95bbbc3c2748a64260186c541e1729cd80": "e3a74c846648bb55f4f907284b745e2003b87b96d9c9d17a8a50cf37804541c9",
-    "5dbbdf83caa90d0bcaa50e4933ca424889133b35226db79000877d4ec5d9ea37": "352ed04e9d44a1e9fea7e16abaf9b543b689b6fb44bdfa5acb588e81af84448f",
-    "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582": "dba7fdfe24e302f46bae562f55d66cc367c0618abae9894a1ebec93dc8f0e511",
+    "5a1c827cd97488a2bf6d38f15811a03ebeb691f1f0427d063e739b03d8180f8c": "bef244ddd8065588ca90f7f72a489eeee30654969860adc7a9aa302de50aff20",
     "6152fdbbf9a77fdec97731721bebf7c4c44f7c29b424b0065826173efc7ed101": "043aecb571af7189e8a6c528f5d8e32545f1b2cdfaaf761d51e6d5b67ea3ca81",
     "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86": "28f326098ac09fcba79b8f180f96087c841fe2456215cb7b872a9c7d5cd19d64",
     "63f9c761e58d9a35646bb9ab253a802a51a60423bab5495d9710d148f9dbe5a7": "36f189014856612c838429bae2d393c8789395fc832697c7891abbbb3e4f6e31",
     "6e698b07cd71d12034664a3414ce0bb7bf5cd87cf750b03e33e439fb31dc13bd": "dbecdc753e32300c6318a6806cbe5f79c09bd693c33c93b4ab7bf3d476afbb5e",
-    "7dc1360c06535ea6116a2220f760ae572db9f661aba2d88074fe30ec2aa1ff88": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
     "82148ec5bddac30b51a5b3c1945075f896fa022cb93f8e4a01e9f6ee95292c5f": "d4e345f82cb783877d73261f00303577cdf20d13229176c2d03a0a5603cb3ab5",
+    "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a": "c18e516b42e32acb4e9967170da76c3a3a930957128ba7baa4adee5490c523c9",
     "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67": "68c5548fb67c4132a13898d9b31ec50c6bea2abdd915d921f214355c3a6499c8",
     "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f": "68f5a262767510638e9b1933b1493f2baadc9616fe1e696f62aedd59c8c0a37c",
+    "95621dc1421400274b7a8bb8a58e56f6a486a959acd861a87e186f412d921ff3": "759311897fef6783256da5f43e578472b95a96b0d545320b303ac3dbfbee8c23",
+    "969a55e215bedd00d38b61b82d2e86394a122c653470a827bbbee01916517c37": "70c4d3d8d26ea65c20fd777b9dcb9998920d3a1980e385f4d91dba185e787b83",
     "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c": "44b66ea444b9c0d19ae94815d356bf047ae6b680c19268b5c265687cd6a81406",
-    "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2": "558bafb9093a8e790175d9ecff9688382981d744877dad86fd6770db0f4dc918",
     "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c": "dbd8c14c1e4ca1e0c9824a6dbc7cbbf78884f38eb52d91148cd3025f671e4b85",
+    "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96": "558bafb9093a8e790175d9ecff9688382981d744877dad86fd6770db0f4dc918",
     "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
-    "ccfcd093f13f0f0b7fdd0f198b90053bf7b2f02a3927a30e63f3ccc9df56b676": "12b4cc61a7fa288cf7667ee3f213786d9619db57fb33ff6f934afbcb5c12ec81",
+    "d3837938ae715fc0fe3c39c0202de3a8853aff22ca66781ddc2ade7554b7e2cc": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
     "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad": "febb9b0f8f3e80d57c8199c304f35c4336e8581d1d18d7983c92766b82793b25",
-    "db36cdc64bf61b9b24578b6f7bab1ecdd2452cf008f34faa33776680c26d66f8": "d1dbbf156ee3ac2102086ee84196d252330153dc5ba5b290d49918c6ae5b8b1c",
-    "e0c8854b09bc4de7b041148d8550d3bd712b5c21ff6a8ed308085f190235d7ff": "7ce5b58f2c90a7c1c38738578d29e2d5be316447f5667bc5db6aee371e031c19",
+    "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5": "b756c2fbfd5be05ac5bdb0ebca61f55618f30f633ed92d88a5687429313a7595",
     "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0": "ffcf42a343af6ffc54ff9cc4c09cf9638cd73b131370f395abd11b630186c90c",
+    "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d": "dba7fdfe24e302f46bae562f55d66cc367c0618abae9894a1ebec93dc8f0e511",
     "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1": "e463e38f7fe7da36a11e6d3fecc5dfa5b97be8c8022620400750d79ae7d842bc",
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
-    "fb2bb5b557080da398b866408117d98fe9731a12334afd0cdff221b458cdc5dc": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d"
+    "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723": "8bbf94c86c3be6cf586385861d476b78cb66d19b67fef49ece4f7d68ca428cc3",
+    "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
+    "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3"
   },
-  "project-sha256": "683160289fe1b874a0651fc476985140fc5657b1bb0dc47cbdcd0c132ad76f25",
+  "project-sha256": "4a81e890c72c7b476812b268540ea255415089c22acc684ad2f2ebfc8fbd57af",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -88,10 +89,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2"
+              "sha256": "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96"
             },
-            "name": "cffi-2.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/95/95/86342356ff5953b3fb06f7ef7c5bee212d45e770abc7218d451b9148313c/cffi-2.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87a0997fe3f402/cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -228,16 +229,15 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "ccfcd093f13f0f0b7fdd0f198b90053bf7b2f02a3927a30e63f3ccc9df56b676"
+              "sha256": "457a69a9577064c05a97c41f4e65148652db078a3a509039e64d3467b9e7ef97"
             },
-            "name": "markupsafe-3.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/a9/21/9b05698b46f218fc0e118e1f8168395c65c8a2c750ae2bab54fc4bd4e0e8/markupsafe-3.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "markupsafe-3.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/41/3c/a36c2450754618e62008bf7435ccb0f88053e07592e6028a34776213d877/markupsafe-3.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
-        "marker": "python_full_version >= \"3.9\"",
         "name": "mpmath",
         "version": "1.3.0",
         "wheels": [
@@ -265,16 +265,30 @@
         ]
       },
       {
-        "index": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl",
-        "name": "nmr-input",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/91c52cdf1f6e449bc774bec4fa3d19ebeb599455/simple/nmr-diagnostics.html",
+        "name": "nmr-diagnostics",
         "version": "0.1.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516"
+              "sha256": "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a"
             },
-            "name": "nmr_input-0.1.0-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl"
+            "name": "nmr_diagnostics-0.1.0-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.0/nmr_diagnostics-0.1.0-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-input/7bc2f4fb19cf29f5b37d66431848cb5d88749897/simple/nmr-input.html",
+        "name": "nmr-input",
+        "version": "0.2.2",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "95621dc1421400274b7a8bb8a58e56f6a486a959acd861a87e186f412d921ff3"
+            },
+            "name": "nmr_input-0.2.2-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.2/nmr_input-0.2.2-py3-none-any.whl"
           }
         ]
       },
@@ -295,14 +309,14 @@
       {
         "index": "https://pypi.org/simple",
         "name": "numpy",
-        "version": "2.2.2",
+        "version": "2.3.5",
         "wheels": [
           {
             "hashes": {
-              "sha256": "e0c8854b09bc4de7b041148d8550d3bd712b5c21ff6a8ed308085f190235d7ff"
+              "sha256": "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520"
             },
-            "name": "numpy-2.2.2-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/83/9c/96a9ab62274ffafb023f8ee08c88d3d31ee74ca58869f859db6845494fa6/numpy-2.2.2-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+            "name": "numpy-2.3.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/c8/f6/07ec185b90ec9d7217a00eeeed7383b73d7e709dae2a9a021b051542a708/numpy-2.3.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -313,24 +327,24 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582"
+              "sha256": "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d"
             },
-            "name": "pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
       {
-        "index": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.10/provider_core-0.7.10-py3-none-any.whl",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/1f1468bfb0663d5b208a2d511fda3c4ba623e0c4/simple/provider-core.html",
         "name": "provider-core",
-        "version": "0.7.10",
+        "version": "0.8.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4"
+              "sha256": "969a55e215bedd00d38b61b82d2e86394a122c653470a827bbbee01916517c37"
             },
-            "name": "provider_core-0.7.10-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.10/provider_core-0.7.10-py3-none-any.whl"
+            "name": "provider_core-0.8.0-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.8.0/provider_core-0.8.0-py3-none-any.whl"
           }
         ]
       },
@@ -369,10 +383,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "fb2bb5b557080da398b866408117d98fe9731a12334afd0cdff221b458cdc5dc"
+              "sha256": "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730"
             },
-            "name": "pydantic_core-2.50.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/2b/c0/1c8f2c8f1b03d3fe2fdd7962df8f5a744fe48c90b4c49615e4eb77d04141/pydantic_core-2.50.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -383,10 +397,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "19e3d3bb763c56831a8299974e209634d5f065e9cfb4ca67a79730d11bec233a"
+              "sha256": "5a1c827cd97488a2bf6d38f15811a03ebeb691f1f0427d063e739b03d8180f8c"
             },
-            "name": "rdkit-2025.9.4-cp313-cp313-manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/7b/8b/a2bd32153a9c6526eb7db7aa848328927b2e37674ac5591f470ce3578ac0/rdkit-2025.9.4-cp313-cp313-manylinux_2_28_x86_64.whl"
+            "name": "rdkit-2025.9.4-cp314-cp314-manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/46/33/3e07254b69080b3c03fe931b33af47d5fe823961f294fbc544ce8710a5a9/rdkit-2025.9.4-cp314-cp314-manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -397,10 +411,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "7dc1360c06535ea6116a2220f760ae572db9f661aba2d88074fe30ec2aa1ff88"
+              "sha256": "d3837938ae715fc0fe3c39c0202de3a8853aff22ca66781ddc2ade7554b7e2cc"
             },
-            "name": "scipy-1.16.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/21/f6/4bfb5695d8941e5c570a04d9fcd0d36bce7511b7d78e6e75c8f9791f82d0/scipy-1.16.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "scipy-1.16.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/71/bc/35957d88645476307e4839712642896689df442f3e53b0fa016ecf8a3357/scipy-1.16.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -420,16 +434,15 @@
       },
       {
         "index": "https://pypi.org/simple",
-        "marker": "python_full_version >= \"3.9\"",
         "name": "sympy",
-        "version": "1.13.1",
+        "version": "1.14.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "db36cdc64bf61b9b24578b6f7bab1ecdd2452cf008f34faa33776680c26d66f8"
+              "sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5"
             },
-            "name": "sympy-1.13.1-py3-none-any.whl",
-            "url": "https://files.pythonhosted.org/packages/b2/fe/81695a1aa331a842b582453b605175f419fe8540355886031328089d840a/sympy-1.13.1-py3-none-any.whl"
+            "name": "sympy-1.14.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl"
           }
         ]
       },
@@ -448,16 +461,16 @@
         ]
       },
       {
-        "index": "https://download.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp313-cp313-linux_x86_64.whl",
+        "index": "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl",
         "name": "torch",
-        "version": "2.5.1+cpu",
+        "version": "2.15.0+cpu",
         "wheels": [
           {
             "hashes": {
-              "sha256": "5dbbdf83caa90d0bcaa50e4933ca424889133b35226db79000877d4ec5d9ea37"
+              "sha256": "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723"
             },
-            "name": "torch-2.5.1+cpu-cp313-cp313-linux_x86_64.whl",
-            "url": "https://download.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp313-cp313-linux_x86_64.whl"
+            "name": "torch-2.15.0+cpu-cp314-cp314-manylinux_2_28_x86_64.whl",
+            "url": "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -490,18 +503,18 @@
         ]
       }
     ],
-    "requires-python": ">=3.13.18"
+    "requires-python": ">=3.14.10"
   },
   "target": {
-    "abi": "cpython-313-x86_64-linux-gnu",
+    "abi": "cpython-314-x86_64-linux-gnu",
     "implementation_name": "cpython",
-    "implementation_version": "3.13.18",
+    "implementation_version": "3.14.10",
     "os_name": "posix",
     "platform_machine": "x86_64",
     "platform_python_implementation": "CPython",
     "platform_system": "Linux",
-    "python_full_version": "3.13.18",
-    "python_version": "3.13",
+    "python_full_version": "3.14.10",
+    "python_version": "3.14",
     "sys_platform": "linux"
   },
   "wheelhouse-lock": 1
