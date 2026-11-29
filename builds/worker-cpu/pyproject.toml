@@ -12,7 +12,7 @@ dependencies = [
     # Match the qualified shared runtime baseline in ChefNMR2.
     "anyio==4.15.1",
     "pycparser==3.11",
-    "setuptools==78.1.0",
+    "setuptools==84.1.0",
     "provider-core[api]==0.8.0",
     "nmr-diagnostics==0.1.0",
     "torch==2.15.0+cpu",
