@@ -1,0 +1,43 @@
+# Connect the common API service to this deployment's separate input reader.
+# Only the provider receives its credentials, the API certificate and the shared
+# API/result-delivery sockets. The reader shares only its own socket directory
+# with the provider.
+# Real credentials, provider.toml and the API certificate are required before
+# startup. Upload-store access also requires its own admitted proxy binding.
+services:
+  provider:
+    extends:
+      file: compose/input.yaml
+      service: provider
+    configs:
+    - source: localhost_api_ca
+      target: /run/config/api-ca.pem
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    group_add:
+    - '1000'
+  input-worker:
+    extends:
+      file: compose/input.yaml
+      service: input-worker
+  interpreter-proxy:
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 32
+configs:
+  localhost_api_ca:
+    file: secrets/localhost/api-ca.pem
+volumes:
+  input-runner: {}
+  credentials:
+    external: true
+    name: moldetr-inference_credentials
+  api-proxy:
+    external: true
+    name: nmr-api-delivery-proxy-socket
+  api-outbox:
+    external: true
+    name: nmr-api-delivery-outbox-socket

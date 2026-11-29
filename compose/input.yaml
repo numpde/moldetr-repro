@@ -1,0 +1,44 @@
+# Give uploaded-data inspection and preparation their own CPU reader.
+# The SDK runner stores downloaded files in this reader's private temporary
+# filesystem and enforces their expiry even when the API-facing provider stops.
+# The provider communicates with the reader through a separate socket directory.
+# The prediction worker stays separate from this input-file lifetime.
+services:
+  provider:
+    depends_on:
+      input-worker:
+        condition: service_started
+    volumes:
+    - input-runner:/run/input-runner:ro
+
+  input-worker:
+    extends:
+      file: inference.yaml
+      service: worker
+    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cpu:local"
+    # This reader requires --source-cache for SDK-owned input files and expiry.
+    # Prefix the inherited command so role and stop budgets stay shared.
+    # The prediction worker runs without source-cache mode.
+    entrypoint: [python, -m, provider_core.runner, --source-cache]
+    restart: 'no'
+    cpus: 1
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 64
+    environment:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    # Separate finite source/parser space from the ordinary model's scratch.
+    # Upload admission must leave parser and working headroom within this cap.
+    tmpfs: !override
+    - /tmp:rw,nosuid,nodev,noexec,size=64m
+    - /run/runner-scratch:rw,nosuid,nodev,noexec,size=512m,uid=65532,gid=65532,mode=0700
+    - /run/runner-status:rw,nosuid,nodev,noexec,size=1m,uid=65532,gid=65532,mode=0700
+    # A fresh volume receives the image's UID65532 directory and 0600 lease.
+    # Do not inherit the prediction worker's checkpoint or IPC mounts.
+    volumes: !override
+    - input-runner:/run/runner
+
+volumes:
+  input-runner: {}

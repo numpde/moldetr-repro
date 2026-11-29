@@ -1,0 +1,127 @@
+# Run the provider that accepts API Jobs and sends back their results.
+# API requests and result delivery travel through shared local sockets.
+# Interpreter requests use a separate proxy restricted to OpenAI over HTTPS.
+# Deployment files supply this provider's configuration, API trust and credentials.
+services:
+  provider:
+    extends:
+      file: compose/images.yaml
+      service: provider
+    build: !reset null
+    platform: linux/amd64
+    command:
+    - --config
+    - /config/provider.toml
+    depends_on:
+      worker:
+        condition: service_started
+      interpreter-proxy:
+        condition: service_healthy
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 90s
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: '1'
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m
+    configs:
+    - source: deployment_provider
+      target: /config/provider.toml
+    volumes:
+    - runner:/run/runner:ro
+    - provider-lifetime:/run/provider-lifetime
+    - interpreter-socket:/run/interpreter:ro
+    - type: volume
+      source: credentials
+      target: /run/credentials
+      read_only: true
+      volume:
+        nocopy: true
+    - type: volume
+      source: api-proxy
+      target: /run/nmr-api-proxy
+      read_only: true
+      volume:
+        nocopy: true
+    - type: volume
+      source: api-outbox
+      target: /run/nmr-api-outbox
+      read_only: true
+      volume:
+        nocopy: true
+    pull_policy: never
+  interpreter-proxy:
+    extends:
+      file: compose/images.yaml
+      service: provider
+    build: !reset null
+    platform: linux/amd64
+    entrypoint:
+    - python
+    - -m
+    - provider_core.provider_proxy
+    command:
+    - --mode
+    - external
+    - --interface
+    - eth0
+    - --authority
+    - api.openai.com:443
+    - --socket
+    - /run/interpreter/proxy.sock
+    - --ready-file
+    - /run/interpreter/ready
+    - --status-directory
+    - /run/status
+    - --log-level
+    - INFO
+    init: true
+    read_only: true
+    cap_drop:
+    - ALL
+    # The SDK binds outbound connections to its selected interface.
+    cap_add:
+    - NET_RAW
+    security_opt:
+    - no-new-privileges:true
+    networks:
+    - interpreter-egress
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: '1'
+    tmpfs:
+    - /run/status:rw,nosuid,nodev,noexec,size=1m,uid=65532,gid=65532,mode=0700
+    volumes:
+    - interpreter-socket:/run/interpreter
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - from pathlib import Path; assert Path('/run/interpreter/ready').is_file()
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    pull_policy: never
+volumes:
+  provider-lifetime: {}
+  interpreter-socket: {}
+networks:
+  interpreter-egress: {}

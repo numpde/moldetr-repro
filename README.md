@@ -114,8 +114,31 @@ then reserves one shared prediction-batch entry. Completed model failures retain
 their original diagnostic occurrence through SDK terminal delivery. Lost or
 unverified outcomes stay unresolved.
 
-Runtime configuration and deployment remain outstanding. In addition to the
-shared API, interpreter, model, batch, execution and service sections, supply:
+Runtime configuration and deployment remain outstanding.
+
+The common API service recipe is `compose/provider.yaml`, shared with ChefNMR2.
+The localhost provider overlay extends `compose/input.yaml` for the dedicated
+CPU reader, using the existing worker recipe and keeping the model runner
+outside the source-cache profile. Its separate IPC volume is mounted read-only
+at `/run/input-runner` in the provider. Set `input_runner.role = "moldetr"`,
+`socket = "/run/input-runner/runner.sock"` and
+`lease_file = "/run/input-runner/.owner-session.lock"` to match this wiring.
+The image seeds the reader's own IPC directory and owner-only lease; the provider
+never receives its source scratch or checkpoints through that volume.
+
+The reader has a 512 MiB private scratch cap and a 2 GiB memory limit. Select
+Upload admission and parser working budgets with headroom within those limits;
+the filesystem cap does not guarantee every admitted archive fits. The current
+parser permits expanded inspection scopes up to 256 MiB. The actual cache age,
+Upload limits, API identity, offering and Upload-store route remain required
+rollout inputs. This composition has not started a provider or granted store
+access. Before starting, provide the real `deployments/localhost/provider.toml`,
+the local API CA at `secrets/localhost/api-ca.pem`, and the MolDeTr credential
+volume. The shared API proxy and outbox volumes must already exist. Store access
+also needs an explicitly admitted route; the provider has no network interface.
+
+Configure the shared API, interpreter, model, batch, execution and service
+sections, including:
 
 - `service.maximum_preparations = 1` for the single serial input runner.
 - `service.policy`: explicit SDK pacing fields `feed_seconds`, `hello_seconds`,
@@ -152,3 +175,5 @@ The source-cache runner enforces its lease independently of the provider. Runner
 or host death still requires lifecycle-scoped storage removal by deployment;
 a persistent Docker volume alone does not establish that guarantee. No deployed
 cache-lifetime guarantee is claimed here.
+After reader-runner death, replace its container before resuming work; do not
+restart just the runner process inside its existing temporary filesystem.
