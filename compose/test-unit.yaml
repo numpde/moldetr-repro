@@ -31,6 +31,11 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
+        source: containers/provider/application.py
+        target: /opt/provider/application.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
         source: tests/unit
         target: /tests/unit
         read_only: true

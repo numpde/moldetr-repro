@@ -88,7 +88,7 @@ accuracy require their own checks.
 to one dedicated input-reader analysis per Job, independently of the resident
 prediction host. It refreshes membership, reuses receipts for
 unchanged Uploads, and retains inspected representation identities across input
-corrections. Preparation records the caller-reviewed frequency and region evidence
+corrections. Preparation records the interpreter's stated frequency and region evidence
 alongside source hashes and processing facts. The caller supplies an absolute
 cache expiry and separate file and aggregate retirement allowances. The SDK
 automatically seals access and stops readers before removing source files;
@@ -98,5 +98,37 @@ Composition must provide a private workspace visible to the worker at the same
 absolute path. Its `interpret` operation uses SDK turns, typed tools and bounded
 Upload feedback to list, inspect, correct and prepare a selection. A model window
 can hand off only after the original work is confirmed unstarted and settled.
-API consumption, service composition and result delivery still need application
-wiring.
+`main.py` now composes SDK `JobService` with an application resource factory. Each
+Attempt interprets its Uploads in a dedicated reader scope, retires that scope,
+then reserves one shared prediction-batch entry. Completed model failures retain
+their original diagnostic occurrence through SDK terminal delivery. Lost or
+unverified outcomes stay unresolved.
+
+Runtime configuration and deployment remain outstanding. In addition to the
+shared API, interpreter, model, batch, execution and service sections, supply:
+
+- `service.maximum_preparations = 1` for the single serial input runner.
+- `input_runner`: a separate SDK runner socket/lease and startup/retirement
+  allowances. Its CPU worker must have the scientific input dependencies.
+- `input_execution`: SDK process-host, operation and resource settings for that
+  reader. It must use the process backend.
+- `input.directory`: a private, absolute source-cache root visible at the same
+  path in provider and input worker. Supply `cache_seconds`,
+  `file_retirement_seconds`, `filesystem_retirement_seconds` and
+  `maximum_feedback_bytes` in the same section. The application derives the
+  aggregate teardown reserve from native, API, store, file and filesystem
+  allowances; the interpreter stops admission before that reserve begins.
+  `cache_seconds` must leave a work interval beyond that aggregate reserve;
+  the SDK refuses opening a workspace when no such interval remains.
+- `input.limits`: explicit SDK UploadLimits fields `per_source_bytes`,
+  `total_bytes`, `requests` and `seconds`; acquisition does not renew them.
+- `upload_store`: explicit `origin`, `exchange_seconds` and
+  `retirement_seconds`, with `ca_file` when private trust is needed and
+  `proxy_socket` when the store uses a delegated transport. API and
+  store exchanges have separate owners from Attempt observation and delivery.
+
+The in-process workspace deadline covers a running provider. Strict expiry after
+provider death requires an externally supervised bounded storage/lifetime owner
+for the shared source cache. A persistent Docker volume alone does not establish
+that guarantee. No deployment or post-crash cache-lifetime qualification is
+claimed here.
