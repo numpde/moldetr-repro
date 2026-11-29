@@ -117,8 +117,10 @@ class ApplicationRefusalTests(ApplicationCase):
             'input': {
                 'directory': str(self.directory.parent),
                 'limits': {'per_source_bytes': 1024, 'total_bytes': 1024, 'requests': 20, 'seconds': 60},
-                'cache_seconds': 60, 'file_retirement_seconds': 1,
-                'filesystem_retirement_seconds': 1, 'maximum_feedback_bytes': 262144,
+                'cache_seconds': 60,
+                'file_retirement_seconds': 1,
+                'filesystem_retirement_seconds': 1,
+                'maximum_feedback_bytes': 262144,
             },
             'upload_store': {'origin': 'https://store.example'},
         }
