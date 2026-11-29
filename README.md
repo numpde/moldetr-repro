@@ -57,8 +57,8 @@ source, checksum and CC BY 4.0 attribution.
 
 ## Package inputs
 
-The CPU worker pins published `nmr-input` 0.2.2, `provider-core` 0.8.0 and
-`nmr-diagnostics` 0.1.0 through immutable package pages and SHA-256 wheel locks;
+The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.9.0 and
+`nmr-diagnostics` 0.1.1 through immutable package pages and SHA-256 wheel locks;
 the provider pins the same shared releases.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
