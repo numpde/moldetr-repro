@@ -1,7 +1,7 @@
 # MolDeTr provider
 
 The provider and worker use the shared provider SDK. `make help` lists the build,
-test and deployment lanes. The CPU worker uses Python 3.13; CUDA uses Python 3.12.
+test and deployment lanes. The CPU worker uses Python 3.14; CUDA uses Python 3.12.
 Each role has a complete Wheelhouse lock under `builds/`.
 
 ## Scientific input boundary
@@ -10,7 +10,7 @@ Each role has a complete Wheelhouse lock under `builds/`.
 [`model/input.py`](model/input.py) owns the conversion into a MolDeTr
 `PredictionRequest`. Run it in the scientific environment, where the shared
 package and scientific libraries are installed. Preserve its `provenance` beside
-the prediction and pass its `request` into the existing `PredictionBatch` path.
+the prediction and pass its `prediction_input` into the existing `PredictionBatch` path.
 The provider's array-based request contract stays available.
 
 Create an `InputSession` and `SourceAccess`, discover the uploaded bytes, and let
@@ -18,17 +18,19 @@ the caller select an exact representation. Then call:
 
 ```python
 from model.input import prepare_selection
-from model.wire import PredictionBatch
+from model.wire import InputSelection, PredictionBatch
 
 prepared = prepare_selection(
     session, access,
     context_ref=context,
-    representation_id=selected_id,
-    processing="as_stored",
-    ppm_left=8.0, ppm_right=6.0, frequency_mhz=500.0,
-    sampling="linear", padding_before=512,
+    selection=InputSelection(
+        representation_id=selected_id,
+        processing="as_stored",
+        ppm_left=8.0, ppm_right=6.0, frequency_mhz=500.0,
+        sampling="linear", padding_before=512,
+    ),
 )
-batch = PredictionBatch(requests=[prepared.request])
+batch = PredictionBatch(requests=[prepared.prediction_input])
 ```
 
 The region and spectrometer frequency are explicit inputs. Choose a region that
@@ -55,8 +57,9 @@ source, checksum and CC BY 4.0 attribution.
 
 ## Package inputs
 
-The CPU worker pins the published `nmr-input` 0.1.0 and `provider-core` 0.7.10
-wheels by release URL and SHA-256; the provider pins the same SDK release.
+The CPU worker pins published `nmr-input` 0.2.2, `provider-core` 0.8.0 and
+`nmr-diagnostics` 0.1.0 through immutable package pages and SHA-256 wheel locks;
+the provider pins the same shared releases.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
 without downloading wheel payloads. CUDA release adoption remains deferred; its
@@ -82,12 +85,18 @@ predictions. This qualifies that CPU case; CUDA execution and broader scientific
 accuracy require their own checks.
 
 `containers/provider/job_input.py` connects SDK `JobUploads` and `UploadWorkspace`
-to one scientific analysis per Job. It refreshes membership, reuses receipts for
+to one dedicated input-reader analysis per Job, independently of the resident
+prediction host. It refreshes membership, reuses receipts for
 unchanged Uploads, and retains inspected representation identities across input
 corrections. Preparation records the caller-reviewed frequency and region evidence
-alongside source hashes and processing facts. Retirement joins the analysis before
-removing its source files; an uncertain worker outcome prevents another proposal.
+alongside source hashes and processing facts. The caller supplies an absolute
+cache expiry and separate file and aggregate retirement allowances. The SDK
+automatically seals access and stops readers before removing source files;
+unconfirmed cleanup is an explicit failure. An uncertain worker outcome prevents
+another proposal.
 Composition must provide a private workspace visible to the worker at the same
-absolute path. The adapter is tested through fixture acquisition and real S10
-inference; API consumption, interpreter policy and delivery still need application
+absolute path. Its `interpret` operation uses SDK turns, typed tools and bounded
+Upload feedback to list, inspect, correct and prepare a selection. A model window
+can hand off only after the original work is confirmed unstarted and settled.
+API consumption, service composition and result delivery still need application
 wiring.
