@@ -5,14 +5,14 @@ import sys
 import time
 
 import binding
-from job_input_fixtures import InputOnlyInference
+from binding import InputReader
 
 
 def construct(*, startup):
     if not ('torch' not in sys.modules):
         raise RuntimeError(f"Cannot start the input reader proof: {'torch' in sys.modules=}; Torch must remain unloaded")
 
-    worker = InputOnlyInference(checkpoint_path='/unused', device='cpu')
+    worker = InputReader()
 
     if startup['block']:
         original = binding._source_access

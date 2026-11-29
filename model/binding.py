@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-class InputAnalysis(sdk.Analysis['Inference']):
+class InputAnalysis(sdk.Analysis['InputReader']):
     """Keep discovery identities private to one SDK analysis."""
 
     def initialize(self) -> None:
@@ -87,10 +87,61 @@ def _source_access(sources: UploadSources):
         yield SourceAccess({ref: snapshot.data for (ref, snapshot) in snapshots.items()}, pathlib.Path(directory))
 
 
-class Inference(sdk.Contribution):
-    """Keep one detector resident for the SDK contribution's lifetime."""
+class InputReader(sdk.Contribution):
+    """Parse one Job's sources independently of the resident prediction worker."""
 
     analysis_type = InputAnalysis
+
+    @sdk.operation()
+    def inspect_source(self, *, analysis: InputAnalysis, inspection: InspectionRequest) -> Inventory:
+        """Discover representations without copying nmr-input's inventory schema."""
+        from nmr_input.errors import InputReadError
+        from nmr_input.refs import SourceRef
+
+        with _source_access(inspection.sources) as access:
+            try:
+                inventory = analysis.inputs.discover(
+                    access,
+                    inspection.sources.job_ref,
+                    SourceRef(inspection.upload_ref, inspection.member),
+                )
+            except InputReadError as error:
+                inventory = Inventory((), False, (InspectionIssue(SourceRef(inspection.upload_ref, inspection.member), error),))
+
+        return inventory
+
+    @sdk.operation()
+    def prepare_input(self, *, analysis: InputAnalysis, preparation: PreparationRequest) -> PreparationResult:
+        """Resolve this analysis's choice and return input for the prediction batch.
+
+        Only declared input-reading or argument refusals invite correction.
+        Receipt verification stays outside that translation: corrupted or missing
+        retained files are operational failures, not interpreter corrections.
+        """
+
+        if __package__:
+            from .input import prepare_selection
+        else:
+            from input import prepare_selection
+
+        from nmr_input.errors import InputArgumentsError, InputReadError, SpectrumReadError
+
+        with _source_access(preparation.sources) as access:
+            with sensitivity(Sensitivity.INPUT, independent=True):
+                try:
+                    prepared = prepare_selection(
+                        analysis.inputs,
+                        access,
+                        context_ref=preparation.sources.job_ref,
+                        selection=preparation.selection,
+                    )
+                except (InputArgumentsError, InputReadError, SpectrumReadError) as error:
+                    return PreparationResult(outcome=snapshot(error))
+
+        return PreparationResult(outcome=prepared)
+
+class Inference(InputReader):
+    """Keep one detector resident for the SDK contribution's lifetime."""
 
     def __init__(self, *, checkpoint_path: str, device: str) -> None:
         """Record startup settings; defer loading to the SDK initialize call."""
@@ -147,54 +198,6 @@ class Inference(sdk.Contribution):
         self.model = model
 
         log.info(f"Model ready on {self.device=}")
-
-    @sdk.operation()
-    def inspect_source(self, *, analysis: InputAnalysis, inspection: InspectionRequest) -> Inventory:
-        """Discover representations without copying nmr-input's inventory schema."""
-        from nmr_input.errors import InputReadError
-        from nmr_input.refs import SourceRef
-
-        with _source_access(inspection.sources) as access:
-            try:
-                inventory = analysis.inputs.discover(
-                    access,
-                    inspection.sources.job_ref,
-                    SourceRef(inspection.upload_ref, inspection.member),
-                )
-            except InputReadError as error:
-                inventory = Inventory((), False, (InspectionIssue(SourceRef(inspection.upload_ref, inspection.member), error),))
-
-        return inventory
-
-    @sdk.operation()
-    def prepare_input(self, *, analysis: InputAnalysis, preparation: PreparationRequest) -> PreparationResult:
-        """Resolve this analysis's choice and return input for the prediction batch.
-
-        Only declared input-reading or argument refusals invite correction.
-        Receipt verification stays outside that translation: corrupted or missing
-        retained files are operational failures, not interpreter corrections.
-        """
-
-        if __package__:
-            from .input import prepare_selection
-        else:
-            from input import prepare_selection
-
-        from nmr_input.errors import InputArgumentsError, InputReadError, SpectrumReadError
-
-        with _source_access(preparation.sources) as access:
-            with sensitivity(Sensitivity.INPUT, independent=True):
-                try:
-                    prepared = prepare_selection(
-                        analysis.inputs,
-                        access,
-                        context_ref=preparation.sources.job_ref,
-                        selection=preparation.selection,
-                    )
-                except (InputArgumentsError, InputReadError, SpectrumReadError) as error:
-                    return PreparationResult(outcome=snapshot(error))
-
-        return PreparationResult(outcome=prepared)
 
     @sdk.operation()
     def predict_batch(self, *, batch: PredictionBatch) -> PredictionBatchResult:
@@ -267,3 +270,9 @@ def construct(*, startup: dict) -> Inference:
     """Build the contribution from SDK startup settings without loading science."""
 
     return Inference(**startup)
+
+
+def construct_input(*, startup: dict) -> InputReader:
+    """Build the reader for an independently owned SDK contribution scope."""
+
+    return InputReader(**startup)

@@ -5,7 +5,6 @@ region, padding and 6144-point grid; upstream inference owns seeded noise
 and min-max normalization. No region or spectrometer frequency is inferred.
 """
 
-from copy import deepcopy
 from typing import TYPE_CHECKING
 
 if __package__:
@@ -131,7 +130,7 @@ def prepare_selection(
     provenance = {
         'representation_id': representation_id,
         'sources': [{'source': source_document(read.source), 'sha256': read.digest} for read in resolved.reads],
-        'metadata': deepcopy(resolved.representation.metadata),
+        'metadata': resolved.representation.metadata,
         'processing': processing,
         'from_fid': decoded.from_fid,
         'magnitude': decoded.magnitude,

@@ -9,20 +9,14 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from provider_core.embedded_host import InProcessExecutionHost
-from provider_core.scientific import AssetAccess
 from provider_core.hosting import OperationPolicy, settle_cleanup
 from provider_core.upload_file import VerifiedUploadFile
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 
-from binding import Inference
+from binding import InputReader
 from input_fixtures import spectrum_bytes
 from job_input import JobInput, SelectionEvidence
 from wire import InputSelection
-
-
-class InputOnlyInference(Inference):
-    def initialize(self, *, assets: AssetAccess) -> None:
-        pass
 
 
 class AcquiredSources:
@@ -83,7 +77,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.retire_host)
 
         self.contribution = self.host.adopt(
-            contribution=InputOnlyInference(checkpoint_path='/unused', device='cpu'),
+            contribution=InputReader(),
             requirements=frozenset(),
         )
 

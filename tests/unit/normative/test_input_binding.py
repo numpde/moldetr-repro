@@ -16,6 +16,16 @@ from wire import InspectionRequest, PreparationRequest
 
 
 class InputBindingNormativeTests(InputBindingCase):
+    def test_report_metadata_edits_do_not_change_the_librarys_private_selection(self):
+        self.retain()
+        (representation,) = self.inspect().representations
+        prepared = self.prepare_selection(representation.id)
+        prepared.provenance['metadata']['nucleus'] = '13C'
+        repeated = self.prepare_selection(representation.id)
+
+        self.assertEqual(repeated.provenance['metadata']['nucleus'], '1H')
+        self.assertEqual(prepared.prediction_input.amplitudes, repeated.prediction_input.amplitudes)
+
     def test_selection_codec_refuses_malformed_calibration_before_source_access(self):
         from provider_core.payload import PayloadRejected
 
@@ -37,12 +47,12 @@ class InputBindingNormativeTests(InputBindingCase):
             ('frequency_mhz', '400'),
             ('frequency_mhz', float('inf')),
         ]:
-            document = {**baseline, 'selection': {**baseline['selection'], field_name: proposed_value}}
+            preparation_document = {**baseline, 'selection': {**baseline['selection'], field_name: proposed_value}}
 
             with self.subTest(field_name=field_name, proposed_value=proposed_value):
                 with patch('binding._source_access', side_effect=AssertionError('Malformed selection reached source access')):
                     with self.assertRaises(PayloadRejected):
-                        decoded = call.input_codec.decode(json.dumps(document).encode())
+                        decoded = call.input_codec.decode(json.dumps(preparation_document).encode())
 
                         self.worker.prepare_input(analysis=self.analysis, preparation=decoded)
 

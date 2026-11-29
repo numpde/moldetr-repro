@@ -1,0 +1,4 @@
+list_uploads = "List the Uploads currently belonging to this Job."
+inspect_source = "Inspect one listed Upload or exact archive member for scientific representations and reader issues."
+prepare_input = "Prepare an inspected proton spectrum using explicit frequency, region and padding evidence; success finishes input selection."
+report_interpretation_problem = "Report why the evidence does not establish one complete MolDeTr input."

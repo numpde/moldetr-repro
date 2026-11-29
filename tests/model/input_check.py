@@ -20,7 +20,8 @@ from provider_core.runner_session import RunnerSession
 from provider_core.upload_workspace import UploadWorkspaceExpired
 
 from job_input import JobInput
-from job_input_fixtures import AcquiredSources, InputOnlyInference
+from job_input_fixtures import AcquiredSources
+from binding import InputReader
 
 
 class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
@@ -88,7 +89,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 witness = root / 'read-started'
 
                 contribution = await host.start(
-                    contribution_type=InputOnlyInference,
+                    contribution_type=InputReader,
                     constructor='input_fixture:construct',
                     startup={'block': blocked, 'witness': str(witness)},
                     requirements=frozenset(),
