@@ -9,9 +9,9 @@ from provider_core.execution_setup import ExecutionSettings
 from provider_core.process_call import ProcessCall
 
 if __package__:
-    from model.binding import Inference, construct
+    from model.binding import Inference, construct, inference_method
 else:
-    from binding import Inference, construct
+    from binding import Inference, construct, inference_method
 
 
 @dataclass
@@ -31,7 +31,7 @@ def open_provider(deployment: dict) -> AbstractAsyncContextManager[Provider]:
         contribution_type=Inference,
         constructor=construct,
         startup=deployment["model"],
-        method=Inference.predict_batch,
+        method=inference_method,
     )
 
     policy = BatchPolicy(**deployment["batch"])

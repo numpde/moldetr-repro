@@ -17,7 +17,7 @@ RUN install -d -m 700 -o 65532 -g 65532 /run/provider-lifetime /run/credentials 
 
 # Both containers use these declarations to agree on scientific inputs, outputs,
 # and operation identity. The provider adapter connects API jobs to that contract.
-COPY --from=model binding.py wire.py ./
+COPY --from=model *.py ./
 # Each model's .dockerignore owns its application files and assets, keeping
 # this build recipe common while excluding build metadata from the runtime.
 COPY . ./

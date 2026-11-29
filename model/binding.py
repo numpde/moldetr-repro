@@ -281,6 +281,9 @@ class Inference(sdk.Contribution):
         log.info("Model closed")
 
 
+inference_method = Inference.predict_batch
+
+
 def construct(*, startup: dict) -> Inference:
     """Build the contribution from SDK startup settings without loading science."""
 
