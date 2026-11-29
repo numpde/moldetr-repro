@@ -3,11 +3,34 @@
 from dataclasses import asdict, replace
 
 from provider_core.contribution_errors import CallRejected
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
+from unittest.mock import patch
 
 from job_input_fixtures import JobInputCase
 
 
 class JobInputNormativeTests(JobInputCase):
+    async def test_inspection_and_preparation_read_only_the_selected_uploads(self):
+        second = replace(self.uploads.member, upload_ref='upload:second')
+        membership = UploadSet(self.uploads.job_ref, (self.uploads.member, second))
+
+        with patch.object(self.uploads, 'inspect', return_value=membership):
+            with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+                await self.select()
+
+            selection = await self.select()
+            self.inputs.maximum_total_bytes = len(self.uploads.contents)
+
+            await self.inputs.inspect_source(second.upload_ref, require_execution=self.require_execution)
+            prepared = await self.prepare_input(selection)
+
+        self.assertEqual(self.uploads.transfers, 2)
+        self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
+        self.assertEqual(
+            [source['source']['upload_ref'] for source in prepared.provenance['sources']],
+            [self.uploads.member.upload_ref],
+        )
+
     async def test_inspect_prepare_retire_preserves_provenance_and_cache(self):
         selection = await self.select()
 

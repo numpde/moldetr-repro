@@ -1,9 +1,14 @@
-"""Keep one Job's inspected sources and scientific analysis until readers retire.
+"""Keep downloaded Upload copies while a Job can inspect or prepare their spectra.
 
 Composition supplies JobUploads with its API/store authority and budgets, and
 a started SDK contribution whose worker can read the workspace at the same
 absolute path. This owner borrows that contribution; retirement closes only
 this Job's analysis and source workspace, leaving the resident model available.
+
+Each worker call opens the downloaded copies and verifies a snapshot in memory
+before parsing. A cancelled waiter does not establish that those reads happened.
+Closing the analysis joins admitted calls before the workspace deletes its files.
+The worker's parser scratch has a separate, per-call lifetime.
 """
 
 import asyncio
@@ -67,13 +72,13 @@ class JobInput:
             directory,
             uploads=uploads,
             retirement_seconds=retirement_seconds,
-            retire_readers=self._retire_readers,
+            retire_readers=self._close_input_analysis,
         )
 
         self.members = None
         self.analysis = None
         self.submission = None
-        self._representations = set()
+        self._representations = {}
         self._selected_members = {}
         self._serial = asyncio.Lock()
         self._retiring = False
@@ -115,12 +120,12 @@ class JobInput:
             self._selected_members.clear()
             raise CallRejected(code='uploads_changed', message=f'The Job Uploads changed; inspect the current Upload list again. {len(previous)=}, {len(present)=}.')
 
-    def _sources(self):
+    def _sources(self, upload_refs):
         current = {member.upload_ref: member for member in self.members.members}
 
         receipts = {
             ref: receipt for (ref, receipt) in self.workspace.receipts.items()
-            if current.get(ref) == self._selected_members.get(ref)
+            if (ref in upload_refs) and (current.get(ref) == self._selected_members.get(ref))
         }
 
         return UploadSources(
@@ -148,11 +153,14 @@ class JobInput:
 
             inventory_result = await self._invoke(
                 Inference.inspect_source,
-                InspectionRequest(self._sources(), upload_ref, member),
+                InspectionRequest(self._sources({upload_ref}), upload_ref, member),
                 require_execution,
             )
 
-            self._representations.update(representation['id'] for representation in inventory_result.inventory['representations'])
+            for representation in inventory_result.inventory['representations']:
+                self._representations[representation['id']] = {
+                    source['upload_ref'] for source in representation['sources']
+                }
 
             return inventory_result
 
@@ -173,7 +181,7 @@ class JobInput:
 
             prepared = await self._invoke(
                 Inference.prepare_input,
-                PreparationRequest(self._sources(), selection),
+                PreparationRequest(self._sources(self._representations[selection.representation_id]), selection),
                 require_execution,
             )
 
@@ -227,7 +235,7 @@ class JobInput:
 
         return decoded
 
-    async def _retire_readers(self):
+    async def _close_input_analysis(self):
         if self.analysis is not None:
             self.analysis.request_stop()
             await settle_cleanup(self.analysis.close())
