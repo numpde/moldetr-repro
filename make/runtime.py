@@ -38,7 +38,7 @@ class Runtime:
 
             raise
 
-    def compose(self, api=False, project=None):
+    def compose(self, api=False, project=None, extra_files=()):
         if not self.deployment:
             raise ValueError('Select DEPLOYMENT explicitly for Compose operations')
 
@@ -49,6 +49,9 @@ class Runtime:
 
         if api:
             command += ['-f', str(ROOT / 'compose/provider.yaml'), '-f', str(self.directory / 'provider.yaml')]
+
+        for path in extra_files:
+            command += ['-f', str(ROOT / path)]
 
         if project:
             command += ['--project-name', project]
@@ -91,9 +94,9 @@ class Runtime:
         log.info('Provider tests passed')
 
     @contextmanager
-    def isolated(self):
+    def isolated(self, extra_files=()):
         project = self.environment['IMAGE_NAMESPACE'] + '-run-' + uuid.uuid4().hex[:12]
-        command = self.compose(project=project)
+        command = self.compose(project=project, extra_files=extra_files)
         failure = None
 
         try:
@@ -123,13 +126,9 @@ class Runtime:
         log.info('Manual run complete')
 
     def test_model(self):
-        log.info('Checking the prepared checkpoint, published S10 predictions and CPU SDK worker')
-        self.run(self.docker + [
-            'compose', '--project-directory', str(ROOT), '--env-file', '/dev/null',
-            '-f', str(ROOT / 'compose/test-model.yaml'),
-            'run', '--rm', '--no-deps', '--pull', 'never', '--interactive=false', '-T', 'model',
-        ])
-        log.info('CPU model and SDK tests passed')
+        import model_test
+
+        model_test.check(self, root=ROOT)
 
 
 def main():
