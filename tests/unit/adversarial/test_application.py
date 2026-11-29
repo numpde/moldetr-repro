@@ -131,7 +131,7 @@ class ApplicationRefusalTests(ApplicationCase):
             patch('application.RunnerSession.from_config', return_value=runner),
             patch('application.https_settings'),
         ):
-            async with open_application(deployment, clients=clients, interpreter_settings=interpreter_settings) as (_, new_session):
+            async with open_application(deployment, clients=clients, interpreter_settings=interpreter_settings) as (_, new_session, _pre_start_delay):
                 session = new_session()
 
                 try:

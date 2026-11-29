@@ -12,17 +12,12 @@ from job_input_fixtures import JobInputCase
 class JobInputNormativeTests(JobInputCase):
     async def test_inspection_and_preparation_read_only_the_selected_uploads(self):
         second = replace(self.uploads.member, upload_ref='upload:second')
-        membership = UploadSet(self.uploads.job_ref, (self.uploads.member, second))
+        self.uploads.additional_members = (second,)
+        self.uploads.limits = replace(self.uploads.limits, total_bytes=len(self.uploads.contents))
+        selection = await self.select()
 
-        with patch.object(self.uploads, 'inspect', return_value=membership):
-            with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
-                await self.select()
-
-            selection = await self.select()
-            self.inputs.maximum_total_bytes = len(self.uploads.contents)
-
-            await self.inputs.inspect_source(second.upload_ref, require_execution=self.require_execution)
-            prepared = await self.prepare_input(selection)
+        await self.inputs.inspect_source(second.upload_ref, require_execution=self.require_execution)
+        prepared = await self.prepare_input(selection)
 
         self.assertEqual(self.uploads.transfers, 2)
         self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
@@ -48,7 +43,7 @@ class JobInputNormativeTests(JobInputCase):
 
     async def test_confirmed_rejection_allows_correction_in_the_same_analysis(self):
         selection = await self.select()
-        analysis = self.inputs.analysis
+        calls = self.inputs.calls
 
         with self.assertRaises(ToolRejected) as rejected:
             await self.prepare_input(replace(selection, frequency_mhz=-9876.))
@@ -57,4 +52,4 @@ class JobInputNormativeTests(JobInputCase):
         self.assertEqual(rejected.exception.input_origins, frozenset())
 
         await self.prepare_input(selection)
-        self.assertIs(self.inputs.analysis, analysis)
+        self.assertIs(self.inputs.calls, calls)

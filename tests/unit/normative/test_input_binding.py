@@ -158,7 +158,7 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
             [
                 {
                     'source': {'upload_ref': 'upload:test', 'member': None},
-                    'sha256': self.sources.receipts['upload:test'].content_hash,
+                    'sha256': self.receipts['upload:test'].content_hash,
                 }
             ]
         )

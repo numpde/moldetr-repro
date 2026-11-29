@@ -11,29 +11,14 @@ from typing import Literal
 from typing_extensions import TypedDict
 from pydantic import JsonValue
 from nmr_diagnostics import DiagnosticSnapshot
-from provider_core.upload_file import VerifiedUploadFile
-
-
-@dataclass
-class UploadSources:
-    """Receipts retained by the provider until the worker finishes reading.
-
-    The directory contains SDK-acquired files. Limits bound verified snapshot
-    bytes; nmr-input independently bounds archive expansion and discovery.
-    """
-
-    job_ref: str  # repo-check: allow-identifier-type -- Opaque API Job identity checked against every SDK receipt.
-    directory: str
-    receipts: dict[str, VerifiedUploadFile]
-    maximum_bytes: int
-    maximum_total_bytes: int
+from provider_core.upload_file import UploadFileSet
 
 
 @dataclass
 class InspectionRequest:
     """Inspect one Upload or exact archive member within this analysis."""
 
-    sources: UploadSources
+    sources: UploadFileSet
     upload_ref: str  # repo-check: allow-identifier-type -- Opaque API Upload identity resolved through verified SDK snapshots.
     member: str | None = None
 
@@ -62,7 +47,7 @@ class InputSelection:
 class PreparationRequest:
     """Prepare a selection using fresh verified reads of its retained sources."""
 
-    sources: UploadSources
+    sources: UploadFileSet
     selection: InputSelection
 
 

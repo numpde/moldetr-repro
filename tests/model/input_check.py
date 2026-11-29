@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
+from dataclasses import replace
 
 from provider_core.conversation import ToolRejected
 from wire import InputSelection
@@ -18,6 +19,10 @@ from provider_core.hosting import OperationPolicy
 from provider_core.process_host import ProcessExecutionHost
 from provider_core.runner_session import RunnerSession
 from provider_core.upload_workspace import UploadWorkspaceExpired
+from provider_core.uploads import UploadInputRejected
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
+from provider_core.interpreter import ModelWindowExpired
+from wire import InspectionRequest
 
 from job_input import JobInput
 from job_input_fixtures import AcquiredSources
@@ -106,8 +111,6 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     host=host,
                     contribution=contribution,
                     operation_policy=OperationPolicy(5, 60, 5, 1048576, 1048576),
-                    maximum_bytes=1048576,
-                    maximum_total_bytes=1048576,
                     retirement_seconds=4,
                     file_retirement_seconds=.2,
                     expires_at=expires_at,
@@ -135,7 +138,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(len(inventory.representations), 1)
                     child_pid = host.process_id
-                    original_analysis = inputs.analysis
+                    original_analysis = inputs.calls
                     representation = inventory.representations[0]
                     evidence = SelectionEvidence('Explicit 400 MHz fixture.', 'Explicit 3 to 0 ppm fixture.')
                     rejected_selection = InputSelection(representation.id, 'as_stored', 3., 0., -9876., 'linear', 0)
@@ -149,7 +152,32 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     prepared = await inputs.prepare_input(valid_selection, evidence=evidence, require_execution=lambda: None)
 
                     self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
-                    self.assertIs(inputs.analysis, original_analysis)
+                    self.assertIs(inputs.calls, original_analysis)
+
+                    with self.assertRaises(ModelWindowExpired):
+                        await inputs.inspect_source('upload:fixture', require_execution=lambda: None, start_not_after=time.monotonic() - 1)
+
+                    await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
+                    self.assertEqual(uploads.transfers, 1)
+                    files = inputs.workspace.selection({'upload:fixture'})
+                    uploads.member = replace(uploads.member, description='Changed observed description')
+
+                    await inputs.workspace.inspect()
+
+                    def require_current_files():
+                        inputs.workspace.require_available(selection=files)
+
+                    with self.assertRaises(UploadInputRejected):
+                        await inputs.calls.invoke(method=InputReader.inspect_source, scientific_input=InspectionRequest(files, 'upload:fixture'), require_execution=require_current_files)
+
+                    with self.assertRaises(ToolRejected):
+                        await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
+
+                    await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
+                    self.assertEqual(uploads.transfers, 2)
+                    self.assertIs(inputs.calls, original_analysis)
+                    await self.check_failed_grant_reconciliation(inputs, uploads, valid_selection, evidence)
+                    print({'expired_unstarted_call_reused_same_analysis': True, 'stale_selection_rejected_before_submit': True, 'changed_member_reacquired': True}, flush=True)
 
                 deleted = []
                 original_remove = shutil.rmtree
@@ -174,12 +202,12 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLess(deleted[0], expires_at)
                 self.assertFalse(inputs.workspace.directory.exists())
                 self.assertTrue(inputs.workspace.receipts)
-                original_submission = inputs.submission
+                original_calls = inputs.calls
 
                 with self.assertRaises(UploadWorkspaceExpired):
                     await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
 
-                self.assertIs(inputs.submission, original_submission)
+                self.assertIs(inputs.calls, original_calls)
 
                 if blocked:
                     self.assertEqual(session.retirement.returncode, -signal.SIGKILL)
@@ -193,7 +221,27 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 print({'blocked': blocked, 'removed_before_deadline': True, 'post_expiry_dispatch_denied': True, 'native_returncode': None if session.retirement is None else session.retirement.returncode}, flush=True)
             finally:
                 if inputs is not None:
-                    await inputs.retire()
+                    unreported = inputs.calls.unreported_failure
+
+                    if blocked:
+                        self.assertIsNotNone(unreported)
+                        cleanup_failure = OSError('Authored independent workspace cleanup failure')
+
+                        with patch.object(inputs.workspace, 'retire', side_effect=cleanup_failure):
+                            with self.assertRaises(BaseExceptionGroup) as joined:
+                                await inputs.retire()
+
+                        self.assertIn(cleanup_failure, joined.exception.exceptions)
+                        self.assertIn(unreported, joined.exception.exceptions)
+                        print({'unreported_call_and_cleanup_both_retained': True}, flush=True)
+
+                    if unreported is not None:
+                        with self.assertRaises(type(unreported)) as held:
+                            await inputs.retire()
+
+                        self.assertIs(held.exception, unreported)
+                    else:
+                        await inputs.retire()
 
                 if host is not None:
                     control = host.retire()
@@ -211,6 +259,53 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     runner.terminate()
 
                 await asyncio.to_thread(runner.wait, timeout=5)
+
+    async def check_failed_grant_reconciliation(self, inputs, uploads, selection, evidence):
+        second = replace(uploads.member, upload_ref='upload:other')
+        current = [uploads.member, second]
+        original_membership = tuple(current)
+        original_acquire = uploads.acquire_file
+        refusal = UploadInputRejected('Authored grant refresh changed the source list')
+
+        async def inspect_current():
+            uploads.observed_membership = UploadSet(uploads.job_ref, tuple(current))
+
+            return uploads.observed_membership
+
+        async def acquire_current(upload_ref, **kwargs):
+            if upload_ref != second.upload_ref:
+                return await original_acquire(upload_ref, **kwargs)
+
+            changed = replace(uploads.member, description='Changed during refused grant')
+            uploads.observed_membership = UploadSet(uploads.job_ref, (changed,))
+
+            # The next API inspection restores A; this cannot revive its receipt
+            # or erase the intervening observation that invalidated the choice.
+            current[:] = original_membership
+
+            raise refusal
+
+        uploads.inspect = inspect_current
+        uploads.acquire_file = acquire_current
+
+        with self.assertRaises(ToolRejected):
+            await inputs.inspect_source(uploads.member.upload_ref, require_execution=lambda: None)
+
+        await inputs.inspect_source(uploads.member.upload_ref, require_execution=lambda: None)
+        before = uploads.transfers
+
+        with self.assertRaises(ToolRejected) as rejected:
+            await inputs.inspect_source(second.upload_ref, require_execution=lambda: None)
+
+        self.assertIs(rejected.exception.__cause__, refusal)
+        self.assertIn('Job Uploads changed', str(rejected.exception))
+
+        with self.assertRaisesRegex(ToolRejected, 'Inspect the representation'):
+            await inputs.prepare_input(selection, evidence=evidence, require_execution=lambda: None)
+
+        await inputs.inspect_source(uploads.member.upload_ref, require_execution=lambda: None)
+        self.assertEqual(uploads.transfers, before + 1)
+        print({'failed_grant_membership_reconciled': True, 'old_representation_requires_reinspection': True}, flush=True)
 
     async def test_idle_expiry_preserves_warm_host(self):
         await self.check_expiry(blocked=False)

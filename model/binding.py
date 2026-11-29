@@ -13,7 +13,6 @@ tested by executing the built worker image on its target device.
 import hashlib
 import json
 import logging
-import os
 import pathlib
 from contextlib import contextmanager
 from tempfile import TemporaryDirectory
@@ -22,6 +21,7 @@ from typing import TYPE_CHECKING
 import provider_core.scientific as sdk
 from nmr_diagnostics import DiagnosticError, Sensitivity, sensitivity, snapshot
 from nmr_input.inspection import InspectionIssue, Inventory
+from provider_core.upload_file import UploadFileSet
 
 if __package__:
     from .wire import (
@@ -32,7 +32,6 @@ if __package__:
         PredictionBatchResult,
         PredictionResult,
         ModelFailure,
-        UploadSources,
     )
 else:
     from wire import (
@@ -43,7 +42,6 @@ else:
         PredictionBatchResult,
         PredictionResult,
         ModelFailure,
-        UploadSources,
     )
 
 if TYPE_CHECKING:
@@ -65,23 +63,11 @@ class InputAnalysis(sdk.Analysis['InputReader']):
 
 
 @contextmanager
-def _source_access(sources: UploadSources):
-    """Verify provider-owned files; dispose only this operation's parser scratch."""
-    from provider_core.upload_file import read_upload_files
+def _source_access(sources: UploadFileSet):
+    """Decode SDK-verified snapshots with this operation's private parser scratch."""
     from nmr_input.access import SourceAccess
 
-    descriptor = os.open(sources.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-
-    try:
-        snapshots = read_upload_files(
-            sources.receipts,
-            job_ref=sources.job_ref,
-            directory_fd=descriptor,
-            maximum_bytes=sources.maximum_bytes,
-            maximum_total_bytes=sources.maximum_total_bytes,
-        )
-    finally:
-        os.close(descriptor)
+    snapshots = sources.read()
 
     with TemporaryDirectory(prefix='moldetr-input-') as directory:
         yield SourceAccess({ref: snapshot.data for (ref, snapshot) in snapshots.items()}, pathlib.Path(directory))

@@ -8,6 +8,7 @@ import pathlib
 import tomllib
 
 from provider_core.interpreter_settings import InterpreterSettings
+from provider_core.execution import ConditionRecovery, ObservationRecovery
 from provider_core.provider_clients import ProviderClients
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
@@ -21,6 +22,15 @@ else:
     from application import open_application, DISPLAY_NAME, CONSUMER_ID
 
 
+def new_hello_retry_policy(_api):
+    """Stop on the original Hello failure after its exchange retires."""
+
+    def reject(failure):
+        raise failure
+
+    return reject
+
+
 async def serve(*, config: pathlib.Path) -> None:
     """Keep the model loaded while the SDK job service consumes API work."""
     configuration = config.read_bytes()
@@ -32,11 +42,24 @@ async def serve(*, config: pathlib.Path) -> None:
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
     interpreter_settings = InterpreterSettings.from_config(deployment["interpreter"])
     policy = JobServicePolicy(**deployment["service"]["policy"])
+
+    observation_recovery = ObservationRecovery(
+        **deployment["service"]["observation_recovery"],
+        on_retry=JobService.retry_notice,
+        on_recovered=JobService.recovery_notice,
+    )
+
+    condition_recovery = ConditionRecovery(
+        **deployment["service"]["condition_recovery"],
+        on_retry=JobService.retry_notice,
+        on_recovered=JobService.recovery_notice,
+    )
+
     offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
     application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings)
 
     def new_service(resources, *, stopping):
-        (provider, new_session) = resources
+        (provider, new_session, pre_start_delay_seconds) = resources
 
         return JobService(
             provider_ref=clients.provider_ref,
@@ -58,6 +81,15 @@ async def serve(*, config: pathlib.Path) -> None:
             new_api=clients.new_api,
             new_delivery=clients.new_delivery,
             stopping=stopping,
+            execution_stopping=stopping,
+            allowed_job_states=frozenset(deployment["service"]["allowed_job_states"]),
+            delivery_retry_initial_seconds=deployment["service"]["delivery_retry"]["initial_seconds"],
+            delivery_retry_max_seconds=deployment["service"]["delivery_retry"]["max_seconds"],
+            observation_recovery=observation_recovery,
+            condition_recovery=condition_recovery,
+            new_hello_retry_policy=new_hello_retry_policy,
+            on_hello_accepted=None,
+            pre_start_delay_seconds=pre_start_delay_seconds,
             diagnostic_secrets=interpreter_settings.diagnostic_secrets,
         )
 

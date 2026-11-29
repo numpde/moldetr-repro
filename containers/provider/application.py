@@ -253,8 +253,6 @@ def open_application(deployment, *, clients, interpreter_settings):
                 host=host,
                 contribution=contribution,
                 operation_policy=reader_settings.operation_policy,
-                maximum_bytes=limits.per_source_bytes,
-                maximum_total_bytes=limits.total_bytes,
                 retirement_seconds=retirement_seconds,
                 file_retirement_seconds=policy['file_retirement_seconds'],
                 expires_at=expires_at,
@@ -277,6 +275,7 @@ def open_application(deployment, *, clients, interpreter_settings):
                     diagnostic_secrets=interpreter_settings.diagnostic_secrets,
                     maximum_feedback_bytes=policy['maximum_feedback_bytes'],
                 ),
+                lambda: min(service.retry_seconds for service in interpreter_settings.services),
             )
 
     return resources()

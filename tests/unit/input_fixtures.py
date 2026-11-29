@@ -9,10 +9,10 @@ import pathlib
 from tempfile import TemporaryDirectory
 import unittest
 
-from provider_core.upload_file import VerifiedUploadFile
+from provider_core.upload_file import UploadFileSet, VerifiedUploadFile
 
 from binding import Inference, InputAnalysis
-from wire import InspectionRequest, InputSelection, PreparationRequest, UploadSources
+from wire import InspectionRequest, InputSelection, PreparationRequest
 
 
 def spectrum_bytes(axis=(3., 2., 1., 0.), intensities=(0., 2., 0., 1.), nucleus='1H'):
@@ -72,14 +72,19 @@ class InputBindingCase(unittest.TestCase):
         self.analysis.initialize()
         self.addCleanup(self.analysis.close)
         self.addCleanup(self.worker.close)
-        self.sources = UploadSources('job:test', str(self.directory), {}, 1048576, 2097152)
+        self.receipts = {}
+        self.maximum_total_bytes = 2097152
+
+    @property
+    def sources(self):
+        return UploadFileSet('job:test', str(self.directory), tuple(self.receipts.values()), 1048576, self.maximum_total_bytes)
 
     def retain(self, contents=None, *, ref='upload:test', name='source'):
         contents = spectrum_bytes() if contents is None else contents
 
         (self.directory / name).write_bytes(contents)
 
-        self.sources.receipts[ref] = VerifiedUploadFile(
+        self.receipts[ref] = VerifiedUploadFile(
             self.sources.job_ref,
             ref,
             len(contents),

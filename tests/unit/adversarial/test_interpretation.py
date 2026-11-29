@@ -5,82 +5,22 @@ import time
 from unittest.mock import AsyncMock, Mock, patch
 
 from provider_core.interpreter import ModelReportedInterpretationProblem, ModelWindowExpired
-from provider_core.hosting import DispatchState, Failure, Observation, ResourceState, StartDeadlineExpired
-from provider_core.submission import Submission
 
 from job_input import interpret
 from job_input_fixtures import JobInputCase
 
 
 class InputInterpretationRefusalTests(JobInputCase):
-    async def test_submit_deadline_expiry_before_admission_allows_another_model(self):
-        expired = StartDeadlineExpired('Fixture start window expired')
+    async def test_expired_start_window_allows_same_analysis_after_confirmed_no_start(self):
+        calls = self.inputs.calls
 
-        with patch.object(Submission, 'submit', side_effect=expired):
-            with self.assertRaises(ModelWindowExpired) as handed_off:
-                await self.inspect_source()
+        with self.assertRaises(ModelWindowExpired):
+            await self.inputs.inspect_source('upload:fixture', require_execution=self.require_execution, start_not_after=time.monotonic() - 1)
 
-        self.assertIs(handed_off.exception.__cause__, expired)
-        self.assertIsNone(self.inputs.submission.operation)
+        self.assertTrue(calls.last_call_start_deadline_expired)
         await self.inspect_source()
-
-    async def test_only_settled_unstarted_deadline_failure_allows_another_model(self):
-        expired = StartDeadlineExpired('Fixture start window expired')
-
-        observation = SimpleNamespace(
-            finished=True,
-            dispatch=DispatchState.NOT_STARTED,
-            resources=ResourceState.RELEASED,
-            failures=(Failure('start', expired),),
-        )
-
-        submission = SimpleNamespace(
-            operation=object(),
-            submit=Mock(return_value=object()),
-            wait=AsyncMock(return_value=observation),
-        )
-
-        with patch.object(Submission, 'from_call', return_value=submission):
-            with self.assertRaises(ModelWindowExpired) as handed_off:
-                await self.inspect_source()
-
-        self.assertIs(handed_off.exception.__cause__, expired)
-        await self.inspect_source()
-
-    async def assert_deadline_failure_stays_unresolved(self, *, failures, dispatch):
-        observation = SimpleNamespace(
-            finished=True,
-            dispatch=dispatch,
-            resources=ResourceState.RELEASED,
-            failures=failures,
-        )
-
-        observation.require_result = lambda: Observation.require_result(observation)
-
-        submission = SimpleNamespace(
-            operation=object(),
-            submit=Mock(return_value=object()),
-            wait=AsyncMock(return_value=observation),
-        )
-
-        with patch.object(Submission, 'from_call', return_value=submission):
-            with self.assertRaises((StartDeadlineExpired, BaseExceptionGroup)):
-                await self.inspect_source()
-
-        with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
-            await self.inspect_source()
-
-    async def test_body_deadline_exception_does_not_authorize_replay(self):
-        await self.assert_deadline_failure_stays_unresolved(
-            failures=(Failure('call', StartDeadlineExpired('Fixture body failure')),),
-            dispatch=DispatchState.STARTED,
-        )
-
-    async def test_start_deadline_with_cleanup_failure_does_not_authorize_replay(self):
-        await self.assert_deadline_failure_stays_unresolved(
-            failures=(Failure('start', StartDeadlineExpired('Fixture start expiry')), Failure('cleanup', RuntimeError('Fixture cleanup failure'))),
-            dispatch=DispatchState.NOT_STARTED,
-        )
+        self.assertIs(self.inputs.calls, calls)
+        self.assertEqual(self.uploads.transfers, 1)
 
     async def test_expired_model_window_stops_before_download(self):
         async def conduct_interpretation(*, messages, tools, dispatch, not_after):
@@ -98,7 +38,7 @@ class InputInterpretationRefusalTests(JobInputCase):
             )
 
         self.assertEqual(self.uploads.transfers, 0)
-        self.assertIsNone(self.inputs.submission)
+        self.assertIsNone(self.inputs.calls.last_failure)
 
     async def test_operational_reader_failure_escapes_the_tool_correction_path(self):
         async def conduct_interpretation(*, messages, tools, dispatch, not_after):
@@ -132,4 +72,4 @@ class InputInterpretationRefusalTests(JobInputCase):
             )
 
         self.assertIn('Two suitable proton spectra', report.exception.model_summary)
-        self.assertIsNone(self.inputs.submission)
+        self.assertIsNone(self.inputs.calls.last_failure)

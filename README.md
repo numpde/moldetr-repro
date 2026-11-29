@@ -57,9 +57,13 @@ source, checksum and CC BY 4.0 attribution.
 
 ## Package inputs
 
-The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.9.0 and
+The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.10.0 and
 `nmr-diagnostics` 0.1.1 through immutable package pages and SHA-256 wheel locks;
 the provider pins the same shared releases.
+
+SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
+file contracts. The migration's exact-wheel qualification is retained under
+`tmp/qualification/sdk010/`.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
 without downloading wheel payloads. CUDA release adoption remains deferred; its
@@ -86,7 +90,11 @@ accuracy require their own checks.
 
 `containers/provider/job_input.py` connects SDK `JobUploads` and `UploadWorkspace`
 to one dedicated input-reader analysis per Job, independently of the resident
-prediction host. It refreshes membership, reuses receipts for
+prediction host. SDK `AnalysisCalls` owns serial typed calls, result release,
+confirmed start-deadline refusal and reader settlement. `UploadFileSet` carries
+only the workspace's current selected receipts and original Upload byte limits;
+the worker uses its verified read operation. The adapter refreshes membership,
+reuses receipts for
 unchanged Uploads, and retains inspected representation identities across input
 corrections. Preparation records the interpreter's stated frequency and region evidence
 alongside source hashes and processing facts. The caller supplies an absolute
@@ -108,6 +116,15 @@ Runtime configuration and deployment remain outstanding. In addition to the
 shared API, interpreter, model, batch, execution and service sections, supply:
 
 - `service.maximum_preparations = 1` for the single serial input runner.
+- `service.policy`: explicit SDK pacing fields `feed_seconds`, `hello_seconds`,
+  `observation_seconds`, `drain_retry_seconds` and `settle_seconds`.
+  Supply `service.allowed_job_states` and separate `service.delivery_retry`
+  fields `initial_seconds`/`max_seconds`; observation recovery uses
+  `gap_seconds`/`backoff_max_seconds`, and condition recovery uses
+  `window_seconds`/`backoff_max_seconds`, in their respective service tables.
+  Shutdown retains the existing shared admission/execution stop event and Hello
+  failure stops the service. MolDeTr's readiness callback supplies the current
+  interpreter cooldown to the SDK before START; it starts no polling loop.
 - `input_runner`: a separate SDK runner socket/lease and startup/retirement
   allowances. Its CPU worker must have the scientific input dependencies.
 - `input_execution`: SDK process-host, operation and resource settings for that

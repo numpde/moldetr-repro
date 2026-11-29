@@ -98,23 +98,23 @@ class InputBindingAdversarialTests(InputBindingCase):
 
     def test_wrong_job_budget_and_corruption_fail_before_parsing(self):
         self.retain()
-        original = self.sources.receipts['upload:test']
+        original = self.receipts['upload:test']
 
         from nmr_input.session import InputSession
 
         with patch.object(InputSession, 'discover') as discover:
-            self.sources.receipts['upload:test'] = replace(original, job_ref='job:other')
+            self.receipts['upload:test'] = replace(original, job_ref='job:other')
 
             with self.assertRaises(UploadFileReadFailed):
                 self.inspect()
 
-            self.sources.receipts['upload:test'] = original
-            self.sources.maximum_total_bytes = 1
+            self.receipts['upload:test'] = original
+            self.maximum_total_bytes = 1
 
             with self.assertRaises(UploadFileReadFailed):
                 self.inspect()
 
-            self.sources.maximum_total_bytes = 2097152
+            self.maximum_total_bytes = 2097152
 
             (self.directory / 'source').write_bytes(b'corrupted')
 

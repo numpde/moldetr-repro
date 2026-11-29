@@ -29,10 +29,9 @@ from input_check import NativeInputExpiryTests
 
 from provider_core.batch_call import BatchCall, BatchPolicy
 from provider_core.execution_setup import ExecutionSettings
-from provider_core.hosting import NotAdmitted, Outcome, observe_cleanup
 from provider_core.runner_session import RunnerSession
-from provider_core.submission import Submission
 from provider_core.upload_file import VerifiedUploadFile
+from provider_core.uploads import UploadLimits
 
 from binding import Inference, construct
 
@@ -81,9 +80,13 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             class FixtureAcquisition:
                 job_ref = receipt.job_ref
+                observed_membership = None
+                limits = UploadLimits(1048576, 1048576, 20, 180)
 
                 async def inspect(self):
-                    return UploadSet(receipt.job_ref, (UploadMember(receipt.upload_ref, 'S10 fixture', receipt.byte_length, receipt.content_hash),))
+                    self.observed_membership = UploadSet(receipt.job_ref, (UploadMember(receipt.upload_ref, 'S10 fixture', receipt.byte_length, receipt.content_hash),))
+
+                    return self.observed_membership
 
                 async def acquire_file(self, upload_ref, *, directory_fd, retirement_seconds):
                     descriptor = os.open(receipt.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
@@ -110,49 +113,16 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     host=host,
                     contribution=hosted,
                     operation_policy=settings.operation_policy,
-                    maximum_bytes=1048576,
-                    maximum_total_bytes=1048576,
                     retirement_seconds=host.reader_retirement_seconds + 2,
                     file_retirement_seconds=1,
                     expires_at=time.monotonic() + 180,
                 )
 
                 await inputs.open()
-                analysis = inputs.analysis
                 evidence = SelectionEvidence('S10 deposit metadata: 500.13 MHz.', 'Complete published padded S10 ROI.')
 
                 def require_execution():
                     pass
-
-                async def invoke(method, scientific_input, outcome=Outcome.SUCCEEDED):
-                    call = hosted.call(method=method)
-
-                    submission = Submission.from_call(
-                        analysis_executor=analysis,
-                        call_binding=call,
-                        scientific_input=scientific_input,
-                        states={},
-                        reservation_ref=analysis.reservation(allocation=hosted.allocation),
-                        operation_policy=settings.operation_policy,
-                    )
-
-                    operation = submission.submit()
-
-                    self.assertNotIsInstance(operation, NotAdmitted)
-
-                    async with asyncio.timeout(120):
-                        observation = await submission.wait()
-
-                    self.assertIs(observation.outcome, outcome, observation.failures)
-
-                    if outcome is Outcome.SUCCEEDED:
-                        try:
-                            return call.result_codec.decode(payload=await operation.read_result(observation.result))
-                        finally:
-                            cleanup = await observe_cleanup(operation.release_result(observation.result))
-
-                            self.assertTrue(cleanup.settled)
-                            self.assertEqual(cleanup.failures, ())
 
                 try:
                     inspected = await inputs.inspect_source('upload:s10', require_execution=require_execution)
@@ -177,7 +147,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(prepared.prediction_input.amplitudes, amplitudes)
                     self.assertEqual(prepared.provenance['sources'][0]['sha256'], receipt.content_hash)
-                    predicted = await invoke(Inference.predict_batch, PredictionBatch([prepared.prediction_input]))
+                    predicted = await inputs.calls.invoke(method=Inference.predict_batch, scientific_input=PredictionBatch([prepared.prediction_input]), require_execution=require_execution)
                     (prediction_result,) = predicted.replies
 
                     self.assertIsInstance(prediction_result, PredictionResult)

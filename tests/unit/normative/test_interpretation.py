@@ -15,7 +15,7 @@ from wire import InputSelection
 
 class InputInterpretationTests(JobInputCase):
     async def test_list_inspect_correct_and_prepare_use_the_same_analysis(self):
-        analysis = self.inputs.analysis
+        calls = self.inputs.calls
 
         async def conduct_interpretation(*, messages, tools, dispatch, not_after):
             self.assertIn('untrusted scientific', messages[0]['content'])
@@ -74,16 +74,15 @@ class InputInterpretationTests(JobInputCase):
         )
 
         self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
-        self.assertIs(self.inputs.analysis, analysis)
+        self.assertIs(self.inputs.calls, calls)
         self.assertEqual(self.uploads.transfers, 1)
-        self.assertIsNotNone(self.inputs.submission.invocation.start_not_after)
 
     async def test_malformed_tool_arguments_do_not_reach_science(self):
         async def conduct_interpretation(*, messages, tools, dispatch, not_after):
             with self.assertRaises(ToolRejected):
                 await dispatch('inspect_source', {'upload_ref': 123}, not_after=not_after)
 
-            self.assertIsNone(self.inputs.submission)
+            self.assertIsNone(self.inputs.calls.last_failure)
             self.assertEqual(self.uploads.transfers, 0)
 
             return SimpleNamespace(value='fixture stop')

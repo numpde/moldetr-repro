@@ -19,23 +19,24 @@ from dataclasses import asdict, dataclass
 
 from nmr_diagnostics import DiagnosticSnapshot, Sensitive, Sensitivity
 from provider_core.conversation import ToolRejected
-from provider_core.hosting import DispatchState, NotAdmitted, ResourceState, ResultConsumption, StartDeadlineExpired
-from provider_core.scientific_call import AdmissionRejected
-from provider_core.submission import Submission
+from provider_core.failure_collection import FailureCollector
+from provider_core.hosting import StartDeadlineExpired
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.uploads import UploadInputRejected
 from provider_core.upload_workspace import UploadWorkspace
 from provider_core.validation.errors import ValueRejected
 
 if __package__:
     from model.binding import InputReader
-    from model.wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput, UploadSources
+    from model.wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput
 else:
     from binding import InputReader
-    from wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput, UploadSources
+    from wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput
 
 
 @dataclass(frozen=True)
 class SelectionEvidence:
-    """Caller-reviewed reasons for the frequency and region, retained in provenance.
+    """Stated reasons for the frequency and region, retained in provenance.
 
     The interpreter adapter establishes these from Job instructions and inspected
     facts. Recording text here does not independently verify that reasoning.
@@ -62,8 +63,6 @@ class JobInput:
         host,
         contribution,
         operation_policy,
-        maximum_bytes,
-        maximum_total_bytes,
         retirement_seconds,
         file_retirement_seconds,
         expires_at
@@ -72,8 +71,6 @@ class JobInput:
         self.host = host
         self.contribution = contribution
         self.operation_policy = operation_policy
-        self.maximum_bytes = maximum_bytes
-        self.maximum_total_bytes = maximum_total_bytes
 
         self.workspace = UploadWorkspace(
             directory,
@@ -84,24 +81,23 @@ class JobInput:
             retire_readers=self._close_input_analysis,
         )
 
-        self.members = None
-        self.analysis = None
-        self.submission = None
+        self.calls = None
+        self._inspected_membership = None
+        self._inspection_failure = None
         self._representations = {}
-        self._selected_members = {}
         self._serial = asyncio.Lock()
         self._retiring = False
-        self._unresolved = False
 
     async def open(self):
         async with self._serial:
-            if not ((self.analysis is None) and (not self._retiring)):
-                raise RuntimeError(f'Cannot open this Job input session again: {self.analysis is None=}, {self._retiring=}')
+            if not ((self.calls is None) and (not self._retiring)):
+                raise RuntimeError(f'Cannot open this Job input session again: {self.calls=}, {self._retiring=}')
 
             try:
                 self.workspace.open()
-                self.analysis = self.host.open_analysis(allocations=frozenset({self.contribution.allocation}))
-                self.members = await self.workspace.inspect()
+                self.calls = AnalysisCalls(host=self.host, contribution=self.contribution, operation_policy=self.operation_policy)
+
+                await self.workspace.inspect()
             except BaseException as original:
                 self._retiring = True
 
@@ -114,38 +110,38 @@ class JobInput:
 
         return self.members
 
+    @property
+    def members(self):
+        return self.workspace.membership
+
     def _require_open(self):
         self.workspace.require_available()
 
-        if not ((self.analysis is not None) and (self.members is not None) and (not self._retiring) and (not self._unresolved)):
-            raise RuntimeError(f'Cannot select input outside an open, settled Job input session: {self.analysis is None=}, {self._retiring=}, {self._unresolved=}')
+        if not ((self.calls is not None) and (self.members is not None) and (not self._retiring)):
+            raise RuntimeError(f'Cannot select input outside an open Job input session: {self.calls=}, {self._retiring=}')
+
+        if not (self._inspection_failure is None):
+            raise self._inspection_failure
 
     async def _refresh(self):
-        current = await self.workspace.inspect()
-        previous = {member.upload_ref: member for member in self.members.members}
-        present = {member.upload_ref: member for member in current.members}
-        self.members = current
+        await self.workspace.inspect()
+        self._check_membership()
 
-        if not (present == previous):
-            self._representations.clear()
-            self._selected_members.clear()
-            raise ToolRejected(t'The Job Uploads changed; inspect the current Upload list again. {len(previous)=}, {len(present)=}.')
+    def _check_membership(self, *, cause=None):
+        current = self.members
+
+        if self._inspected_membership is not None:
+            previous = {member.upload_ref: member for member in self._inspected_membership.members}
+            present = {member.upload_ref: member for member in current.members}
+
+            if not (present == previous):
+                self._representations.clear()
+                self._inspected_membership = None
+
+                raise ToolRejected(t'The Job Uploads changed; inspect the current Upload list again. {len(previous)=}, {len(present)=}.') from cause
 
     def _sources(self, upload_refs):
-        current = {member.upload_ref: member for member in self.members.members}
-
-        receipts = {
-            ref: receipt for (ref, receipt) in self.workspace.receipts.items()
-            if (ref in upload_refs) and (current.get(ref) == self._selected_members.get(ref))
-        }
-
-        return UploadSources(
-            self.uploads.job_ref,
-            str(self.workspace.directory),
-            receipts,
-            self.maximum_bytes,
-            self.maximum_total_bytes,
-        )
+        return self.workspace.selection(upload_refs)
 
     async def inspect_uploads(self, *, require_execution):
         async with self._serial:
@@ -160,15 +156,17 @@ class JobInput:
             self._require_open()
             require_execution()
             await self._refresh()
-            selected = next((candidate for candidate in self.members.members if candidate.upload_ref == upload_ref), None)
+            require_execution()
 
-            if not (selected is not None):
-                raise ToolRejected(t'Choose an Upload in the current Job Upload list; {upload_ref=} is absent.')
-
-            if (upload_ref not in self.workspace.receipts) or (self._selected_members.get(upload_ref) != selected):
-                require_execution()
+            try:
                 await self.workspace.acquire(upload_ref)
-                self._selected_members[upload_ref] = selected
+            except UploadInputRejected as error:
+                if not (error.cleanup_failures == ()):
+                    raise
+
+                self._check_membership(cause=error)
+
+                raise ToolRejected(t'The Upload selection is unavailable; inspect the current Job Uploads and select a readable source.') from error
 
             inventory_result = await self._invoke(
                 InputReader.inspect_source,
@@ -186,12 +184,14 @@ class JobInput:
             observed_sources.extend(issue.source for issue in inventory_result.issues)
 
             if not all((source.upload_ref == upload_ref) for source in observed_sources):
-                self._unresolved = True
-
                 requested_upload = Sensitive(upload_ref, Sensitivity.OPERATOR)
                 observed_uploads = Sensitive({source.upload_ref for source in observed_sources}, Sensitivity.OPERATOR)
 
-                raise ValueRejected(t'Cannot use this inspection: its source references include another Upload; {requested_upload=}, {observed_uploads=}.')
+                self._inspection_failure = ValueRejected(t'Cannot use this inspection: its source references include another Upload; {requested_upload=}, {observed_uploads=}.')
+
+                raise self._inspection_failure
+
+            self._inspected_membership = self.members
 
             for representation in inventory_result.representations:
                 self._representations[representation.id] = {
@@ -232,84 +232,48 @@ class JobInput:
                     return prepared_input
 
     async def _invoke(self, method, scientific_input, require_execution, *, start_not_after=None):
-        call = self.contribution.call(method=method)
-
-        self.submission = Submission.from_call(
-            analysis_executor=self.analysis,
-            call_binding=call,
-            scientific_input=scientific_input,
-            states={},
-            reservation_ref=self.analysis.reservation(allocation=self.contribution.allocation),
-            operation_policy=self.operation_policy,
-            start_not_after=start_not_after,
-        )
-
-        require_execution()
-        self.workspace.require_available()
-        self._unresolved = True
+        def require_reader():
+            require_execution()
+            self.workspace.require_available(selection=scientific_input.sources)
 
         try:
-            operation = self.submission.submit()
+            return await self.calls.invoke(
+                method=method,
+                scientific_input=scientific_input,
+                require_execution=require_reader,
+                start_not_after=start_not_after,
+            )
         except StartDeadlineExpired as error:
-            if not (self.submission.operation is None):
+            if not (self.calls.last_call_start_deadline_expired):
                 raise
 
             from provider_core.interpreter import ModelWindowExpired
 
-            self._unresolved = False
-
             raise ModelWindowExpired() from error
-
-        match operation:
-            case NotAdmitted() as refusal:
-                self._unresolved = False
-
-                raise AdmissionRejected(refusal)
-
-        observation = await self.submission.wait()
-
-        if (
-            observation.finished and
-            (observation.dispatch is DispatchState.NOT_STARTED) and
-            (observation.resources is ResourceState.RELEASED) and
-            (len(observation.failures) == 1)
-        ):
-            (failure,) = observation.failures
-
-            match (failure.phase, failure.cause):
-                case ('start', StartDeadlineExpired() as error):
-                    from provider_core.interpreter import ModelWindowExpired
-
-                    self._unresolved = False
-
-                    raise ModelWindowExpired() from error
-
-        result_ref = observation.require_result()
-
-        decoded = None
-
-        async def receive(payload):
-            nonlocal decoded
-            decoded = call.result_codec.decode(payload)
-
-        async with ResultConsumption(operation=operation, result=result_ref, receive=receive) as consumption:
-            await consumption.consume()
-
-        self._unresolved = False
-
-        return decoded
 
     async def _close_input_analysis(self, *, deadline):
         self._retiring = True
 
-        if self.analysis is not None:
-            await self.host.retire_readers(analysis=self.analysis, deadline=deadline)
+        if self.calls is not None:
+            await self.calls.close(deadline=deadline)
 
     async def retire(self):
         self._retiring = True
 
-        async with self._serial:
-            await self.workspace.retire()
+        failures = FailureCollector(message='MolDeTr input retirement and unobserved work failed')
+
+        with failures.capture():
+            async with self._serial:
+                await self.workspace.retire()
+
+        if self.calls is not None:
+            unreported = self.calls.unreported_failure
+
+            if unreported is not None:
+                with failures.capture():
+                    raise unreported
+
+        failures.raise_if_any()
 
 
 @dataclass

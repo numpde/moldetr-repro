@@ -1,12 +1,10 @@
 """Changed membership and uncertain work cannot silently reuse a scientific choice."""
 
-import asyncio
 import time
 from dataclasses import replace
 from unittest.mock import patch
 
 from provider_core.conversation import ToolRejected
-from provider_core.submission import Submission
 from provider_core.upload_file import UploadFailed
 from provider_core.validation.errors import ValueRejected
 from nmr_input.inspection import InspectionIssue
@@ -21,12 +19,9 @@ from input_fixtures import spectrum_bytes
 class JobInputAdversarialTests(JobInputCase):
     async def assert_foreign_inventory_refused(self, *, issue):
         second = replace(self.uploads.member, upload_ref='upload:second')
-        membership = UploadSet(self.uploads.job_ref, (self.uploads.member, second))
+        self.uploads.additional_members = (second,)
 
-        with patch.object(self.uploads, 'inspect', return_value=membership):
-            with self.assertRaises(ToolRejected):
-                await self.select()
-
+        with patch.object(self.uploads, 'additional_members', (second,)):
             inventory = await self.inspect_source()
 
             await self.inputs.inspect_source(second.upload_ref, require_execution=self.require_execution)
@@ -41,7 +36,7 @@ class JobInputAdversarialTests(JobInputCase):
                 with self.assertRaisesRegex(ValueRejected, 'source references include another Upload'):
                     await self.inspect_source()
 
-            with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
+            with self.assertRaisesRegex(ValueRejected, 'source references include another Upload'):
                 await self.select()
 
     async def test_foreign_representation_cannot_redirect_preparation_to_another_cached_upload(self):
@@ -60,8 +55,6 @@ class JobInputAdversarialTests(JobInputCase):
             host=self.host,
             contribution=self.contribution,
             operation_policy=self.policy,
-            maximum_bytes=1048576,
-            maximum_total_bytes=1048576,
             retirement_seconds=5,
             file_retirement_seconds=1,
             expires_at=time.monotonic() + 60,
@@ -86,9 +79,6 @@ class JobInputAdversarialTests(JobInputCase):
         self.uploads.member = replace(self.uploads.member, content_hash=None)
         initial = self.uploads.member
 
-        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
-            await self.select()
-
         selection = await self.select()
         prepared = await self.prepare_input(selection)
         initial_hash = prepared.provenance['sources'][0]['sha256']
@@ -100,7 +90,7 @@ class JobInputAdversarialTests(JobInputCase):
         self.uploads.member = initial
         self.uploads.contents = spectrum_bytes(intensities=(0., 3., 0., 1.))
 
-        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
+        with self.assertRaisesRegex(ToolRejected, 'Inspect the representation'):
             await self.prepare_input(selection)
 
         selection = await self.select()
@@ -126,32 +116,21 @@ class JobInputAdversarialTests(JobInputCase):
 
     async def test_missing_evidence_and_unlisted_upload_do_not_dispatch(self):
         selection = await self.select()
-        original = self.inputs.submission
+        original = self.inputs.calls
 
         with self.assertRaisesRegex(ToolRejected, 'evidence'):
             await self.prepare_input(selection, SelectionEvidence('', 'region'))
 
-        with self.assertRaisesRegex(ToolRejected, 'current Job Upload list'):
+        with self.assertRaisesRegex(ToolRejected, 'Upload selection is unavailable'):
             await self.inputs.inspect_source('upload:other', require_execution=self.require_execution)
 
-        self.assertIs(self.inputs.submission, original)
+        self.assertIs(self.inputs.calls, original)
         self.assertEqual(self.uploads.transfers, 1)
-
-    async def test_cancelled_observer_blocks_more_work_until_retirement(self):
-        with patch.object(Submission, 'wait', side_effect=asyncio.CancelledError):
-            with self.assertRaises(asyncio.CancelledError):
-                await self.inspect_source()
-
-        with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
-            await self.inspect_source()
-
-        await self.inputs.retire()
-        self.assertFalse(self.directory.exists())
 
     async def test_unconfirmed_readers_keep_sources_for_retirement_retry(self):
         await self.select()
 
-        with patch.object(self.inputs.analysis, 'close', side_effect=RuntimeError('reader cleanup failed')):
+        with patch.object(self.inputs.calls, 'close', side_effect=RuntimeError('reader cleanup failed')):
             with self.assertRaises(BaseExceptionGroup):
                 await self.inputs.retire()
 
@@ -173,8 +152,10 @@ class JobInputAdversarialTests(JobInputCase):
             if not (checks != 3):
                 raise RuntimeError(f'Job cancelled at permission check {checks=}')
 
-        with self.assertRaisesRegex(RuntimeError, 'Job cancelled'):
+        with self.assertRaisesRegex(RuntimeError, 'Job cancelled') as held:
             await self.inputs.inspect_source('upload:fixture', require_execution=require_execution)
 
         self.assertEqual(self.uploads.transfers, 1)
-        self.assertIsNone(self.inputs.submission.operation)
+        self.assertIs(self.inputs.calls.last_failure, held.exception)
+        await self.inspect_source()
+        self.assertEqual(self.uploads.transfers, 1)
