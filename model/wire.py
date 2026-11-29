@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 from typing_extensions import TypedDict
 from pydantic import JsonValue
+from nmr_diagnostics import DiagnosticSnapshot
 from provider_core.upload_file import VerifiedUploadFile
 
 
@@ -35,13 +36,6 @@ class InspectionRequest:
     sources: UploadSources
     upload_ref: str  # repo-check: allow-identifier-type -- Opaque API Upload identity resolved through verified SDK snapshots.
     member: str | None = None
-
-
-@dataclass
-class InspectionResult:
-    """nmr-input's inventory, including incomplete discovery and reader issues."""
-
-    inventory: dict[str, JsonValue]
 
 
 @dataclass
@@ -95,12 +89,19 @@ class PredictionRequest:
     threshold: float = 0.3
 
 
-@dataclass
-class PreparationResult:
+@dataclass(frozen=True)
+class PreparedInput:
     """Calibrated prediction input and the source/processing facts behind it."""
 
     prediction_input: PredictionRequest
     provenance: dict[str, JsonValue]
+
+
+@dataclass
+class PreparationResult:
+    """A prepared spectrum or retained evidence for a corrected selection."""
+
+    outcome: PreparedInput | DiagnosticSnapshot
 
 
 class MultipletPrediction(TypedDict):
@@ -134,9 +135,7 @@ class PredictionResult:
 class ModelFailure:
     """A completed model call raised; its diagnostic belongs to this batch entry."""
 
-    exception_type: str
-    message: str
-    diagnostic: dict[str, JsonValue]
+    diagnostic: DiagnosticSnapshot
 
 
 @dataclass

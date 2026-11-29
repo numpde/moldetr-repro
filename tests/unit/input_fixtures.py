@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import io
+import struct
+import zipfile
 import pathlib
 from tempfile import TemporaryDirectory
 import unittest
@@ -27,6 +30,36 @@ def spectrum_bytes(axis=(3., 2., 1., 0.), intensities=(0., 2., 0., 1.), nucleus=
     }
 
     return json.dumps(spectrum_document).encode()
+
+
+def bruker_bytes():
+    """Author one four-point proton spectrum with explicit Bruker parameters."""
+
+    procs = '\n'.join(
+        [
+        '##TITLE=Authored MolDeTr test spectrum',
+        '##JCAMPDX=5.00',
+        '##$SI=4',
+        '##$XDIM=4',
+        '##$PPARMOD=0',
+        '##$BYTORDP=0',
+        '##$DTYPP=0',
+        '##$NC_proc=0',
+        '##$AXNUC=<1H>',
+        '##$SF=400',
+        '##$SW_p=1200',
+        '##$OFFSET=3',
+        '##END=',
+    ]
+    )
+
+    output = io.BytesIO()
+
+    with zipfile.ZipFile(output, 'w') as archive:
+        archive.writestr('experiment/pdata/1/procs', procs)
+        archive.writestr('experiment/pdata/1/1r', struct.pack('<4i', 0, 2, 0, 1))
+
+    return output.getvalue()
 
 
 class InputBindingCase(unittest.TestCase):
@@ -79,4 +112,4 @@ class InputBindingCase(unittest.TestCase):
         return self.worker.prepare_input(
             analysis=self.analysis if analysis is None else analysis,
             preparation=PreparationRequest(self.sources, self.selection(identity, **changes)),
-        )
+        ).outcome

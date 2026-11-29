@@ -3,6 +3,8 @@
 import asyncio
 from unittest.mock import Mock
 
+from nmr_diagnostics import DiagnosticSnapshot
+
 from binding import Inference, construct
 from provider import open_provider
 from provider_fixtures import ProviderCase
@@ -31,7 +33,7 @@ class ProviderNormativeTests(ProviderCase):
 
     async def test_batched_spectra_keep_defaults_order_and_per_entry_failure(self):
         success = PredictionResult(predictions=[])
-        failure = ModelFailure(exception_type="ValueError", message="invalid spectrum", diagnostic={})
+        failure = ModelFailure(diagnostic=DiagnosticSnapshot.from_message("Fixture spectrum refusal"))
 
         async def predict(*, scientific_input, require_execution, _batch_owner):
             require_execution()

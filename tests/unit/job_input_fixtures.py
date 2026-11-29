@@ -2,6 +2,8 @@
 
 import hashlib
 import os
+import time
+from unittest.mock import AsyncMock
 import pathlib
 from tempfile import TemporaryDirectory
 import unittest
@@ -71,6 +73,13 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             retirement_seconds=5,
         )
 
+        # Cooperative thread fixtures exercise call ownership; the native expiry
+        # proof separately requires actual kill/reap before file deletion.
+        async def retire_readers(*, analysis, deadline):
+            await settle_cleanup(analysis.close())
+
+        self.host.retire_readers = AsyncMock(side_effect=retire_readers)
+
         self.addAsyncCleanup(self.retire_host)
 
         self.contribution = self.host.adopt(
@@ -97,6 +106,8 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             maximum_bytes=1048576,
             maximum_total_bytes=1048576,
             retirement_seconds=5,
+            file_retirement_seconds=1,
+            expires_at=time.monotonic() + 60,
         )
 
         self.addAsyncCleanup(self.inputs.retire)
@@ -116,9 +127,9 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
 
     async def select(self):
         inventory_result = await self.inspect_source()
-        (representation,) = inventory_result.inventory['representations']
+        (representation,) = inventory_result.representations
 
-        return InputSelection(representation['id'], 'as_stored', 3., 0., 400., 'linear', 0)
+        return InputSelection(representation.id, 'as_stored', 3., 0., 400., 'linear', 0)
 
     async def prepare_input(self, selection, evidence=None):
         return await self.inputs.prepare_input(

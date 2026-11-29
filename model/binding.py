@@ -16,19 +16,16 @@ import logging
 import os
 import pathlib
 from contextlib import contextmanager
-from dataclasses import asdict
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 import provider_core.scientific as sdk
-from provider_core.attempt_record import MAX_EVIDENCE_BYTES
-from provider_core.diagnostics import describe_core_failure, failure_evidence_json
-from provider_core.contribution_errors import CallRejected
+from nmr_diagnostics import DiagnosticError, Sensitivity, sensitivity, snapshot
+from nmr_input.inspection import InspectionIssue, Inventory
 
 if __package__:
     from .wire import (
         InspectionRequest,
-        InspectionResult,
         PreparationRequest,
         PreparationResult,
         PredictionBatch,
@@ -40,7 +37,6 @@ if __package__:
 else:
     from wire import (
         InspectionRequest,
-        InspectionResult,
         PreparationRequest,
         PreparationResult,
         PredictionBatch,
@@ -153,7 +149,7 @@ class Inference(sdk.Contribution):
         log.info(f"Model ready on {self.device=}")
 
     @sdk.operation()
-    def inspect_source(self, *, analysis: InputAnalysis, inspection: InspectionRequest) -> InspectionResult:
+    def inspect_source(self, *, analysis: InputAnalysis, inspection: InspectionRequest) -> Inventory:
         """Discover representations without copying nmr-input's inventory schema."""
         from nmr_input.errors import InputReadError
         from nmr_input.refs import SourceRef
@@ -166,15 +162,15 @@ class Inference(sdk.Contribution):
                     SourceRef(inspection.upload_ref, inspection.member),
                 )
             except InputReadError as error:
-                raise CallRejected(code='input_unreadable', message=str(error)) from error
+                inventory = Inventory((), False, (InspectionIssue(SourceRef(inspection.upload_ref, inspection.member), error),))
 
-        return InspectionResult(inventory=inventory)
+        return inventory
 
     @sdk.operation()
     def prepare_input(self, *, analysis: InputAnalysis, preparation: PreparationRequest) -> PreparationResult:
         """Resolve this analysis's choice and return input for the prediction batch.
 
-        prepare_selection reports unusable scientific choices as ValueError.
+        Only declared input-reading or argument refusals invite correction.
         Receipt verification stays outside that translation: corrupted or missing
         retained files are operational failures, not interpreter corrections.
         """
@@ -184,18 +180,21 @@ class Inference(sdk.Contribution):
         else:
             from input import prepare_selection
 
-        with _source_access(preparation.sources) as access:
-            try:
-                prepared = prepare_selection(
-                    analysis.inputs,
-                    access,
-                    context_ref=preparation.sources.job_ref,
-                    **asdict(preparation.selection),
-                )
-            except ValueError as error:
-                raise CallRejected(code='input_unusable', message=str(error)) from error
+        from nmr_input.errors import InputArgumentsError, InputReadError, SpectrumReadError
 
-        return PreparationResult(prediction_input=prepared.request, provenance=prepared.provenance)
+        with _source_access(preparation.sources) as access:
+            with sensitivity(Sensitivity.INPUT, independent=True):
+                try:
+                    prepared = prepare_selection(
+                        analysis.inputs,
+                        access,
+                        context_ref=preparation.sources.job_ref,
+                        selection=preparation.selection,
+                    )
+                except (InputArgumentsError, InputReadError, SpectrumReadError) as error:
+                    return PreparationResult(outcome=snapshot(error))
+
+        return PreparationResult(outcome=prepared)
 
     @sdk.operation()
     def predict_batch(self, *, batch: PredictionBatch) -> PredictionBatchResult:
@@ -213,61 +212,41 @@ class Inference(sdk.Contribution):
         for (index, prediction) in enumerate(batch.requests):
             log.info(f"Starting batch entry {index=} with {prediction.noise_seed=}")
 
-            try:
-                # The SDK checks payload types and finite JSON numbers; upstream checks length.
-                # This guard protects the decoder's conversion from point distances to Hz.
-                if not (0 < prediction.points_per_hz):
-                    raise ValueError(f"Expected positive sampling density; {prediction.points_per_hz=}")
+            with sensitivity(Sensitivity.INPUT, independent=True):
+                try:
+                    # The SDK checks payload types and finite JSON numbers; upstream checks length.
+                    # This guard protects the decoder's conversion from point distances to Hz.
+                    if not (0 < prediction.points_per_hz):
+                        raise DiagnosticError(t"Cannot decode MolDeTr predictions: {prediction.points_per_hz=} must be positive")
 
-                # Upstream run normalizes on CPU. Move its input to the selected
-                # device while retaining its preprocessing and output reshaping.
-                output = run_inference(
-                    lambda spectrum: self.model(spectrum.to(self.device)),
-                    prediction.amplitudes,
-                    noise_seed=prediction.noise_seed,
-                    noise_frac=prediction.noise_frac,
-                )
+                    # Upstream run normalizes on CPU. Move its input to the selected
+                    # device while retaining its preprocessing and output reshaping.
+                    output = run_inference(
+                        lambda spectrum: self.model(spectrum.to(self.device)),
+                        prediction.amplitudes,
+                        noise_seed=prediction.noise_seed,
+                        noise_frac=prediction.noise_frac,
+                    )
 
-                decoded_predictions = decode_predictions(
-                    output,
-                    self.extrema,
-                    prediction.points_per_hz,
-                    ppm_left=prediction.ppm_left,
-                    ppm_right=prediction.ppm_right,
-                    threshold=prediction.threshold,
-                )
+                    decoded_predictions = decode_predictions(
+                        output,
+                        self.extrema,
+                        prediction.points_per_hz,
+                        ppm_left=prediction.ppm_left,
+                        ppm_right=prediction.ppm_right,
+                        threshold=prediction.threshold,
+                    )
 
-                prediction_reply = PredictionResult(predictions=decoded_predictions)
-            except Exception as error:
-                # Keep causes and frames in the SDK's bounded evidence format.
-                # Redaction covers complete spectrum encodings; partial input
-                # echoes in third-party messages still need a reviewed projection.
-                diagnostic = json.loads(
-                    failure_evidence_json(
-                        error,
-                        secrets=(
-                            str(prediction.amplitudes),
-                            json.dumps(prediction.amplitudes),
-                        ),
-                        maximum_bytes=MAX_EVIDENCE_BYTES // 2,
-                        describe_owner=lambda failure, text, window: {
-                            **describe_core_failure(failure, text, window),
-                            "message": str(failure),
-                        },
-                    ),
-                )
+                    prediction_reply = PredictionResult(predictions=decoded_predictions)
+                except Exception as error:
+                    diagnostic = snapshot(error)
 
-                log.error(f"Batch entry failed; {index=}; {diagnostic=}")
+                    log.error(f"Batch entry failed: {index=}; {diagnostic.occurrence=}")
+                    prediction_reply = ModelFailure(diagnostic=diagnostic)
+                else:
+                    prediction_count = len(decoded_predictions)
 
-                prediction_reply = ModelFailure(
-                    exception_type=diagnostic["exception_type"],
-                    message=diagnostic["message"],
-                    diagnostic=diagnostic,
-                )
-            else:
-                prediction_count = len(decoded_predictions)
-
-                log.info(f"Batch entry completed: {index=}; {prediction_count=}")
+                    log.info(f"Batch entry completed: {index=}; {prediction_count=}")
 
             replies.append(prediction_reply)
 

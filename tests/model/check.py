@@ -21,9 +21,11 @@ import unittest
 
 import numpy as np
 import torch
-from provider_core.contribution_errors import CallRejected
+from provider_core.conversation import ToolRejected
+from nmr_diagnostics import render
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 from job_input import JobInput, SelectionEvidence
+from input_check import NativeInputExpiryTests
 
 from provider_core.batch_call import BatchCall, BatchPolicy
 from provider_core.execution_setup import ExecutionSettings
@@ -110,7 +112,9 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     operation_policy=settings.operation_policy,
                     maximum_bytes=1048576,
                     maximum_total_bytes=1048576,
-                    retirement_seconds=5,
+                    retirement_seconds=host.reader_retirement_seconds + 2,
+                    file_retirement_seconds=1,
+                    expires_at=time.monotonic() + 180,
                 )
 
                 await inputs.open()
@@ -152,10 +156,10 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                 try:
                     inspected = await inputs.inspect_source('upload:s10', require_execution=require_execution)
-                    (representation,) = inspected.inventory['representations']
+                    (representation,) = inspected.representations
 
                     selection = InputSelection(
-                        representation['id'],
+                        representation.id,
                         'as_stored',
                         float(axis[0]),
                         float(axis[-1]),
@@ -164,7 +168,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                         0
                     )
 
-                    with self.assertRaises(CallRejected):
+                    with self.assertRaises(ToolRejected):
                         await inputs.prepare_input(replace(selection, frequency_mhz=0.), evidence=evidence, require_execution=require_execution)
 
                     prepared = await inputs.prepare_input(selection, evidence=evidence, require_execution=require_execution)
@@ -372,8 +376,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(replies[0], expected[1])
             self.assertIsInstance(replies[1], ModelFailure)
-            self.assertEqual(replies[1].exception_type, 'ValueError')
-            self.assertIn('exactly 6144', replies[1].message)
+            self.assertTrue(replies[1].diagnostic.error_type.endswith('ValueError'))
+            self.assertNotIn(str(amplitudes), render(replies[1].diagnostic))
             self.assertEqual(replies[2], expected[0])
             self.assertIs(call.host.session, session)
             self.assertEqual(session.operation, operation)

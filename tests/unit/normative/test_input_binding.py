@@ -1,6 +1,7 @@
 """Inspection identities lead to calibrated prediction inputs with provenance."""
 
 import io
+import json
 import subprocess
 import sys
 from unittest.mock import patch
@@ -15,6 +16,73 @@ from wire import InspectionRequest, PreparationRequest
 
 
 class InputBindingNormativeTests(InputBindingCase):
+    def test_selection_codec_refuses_malformed_calibration_before_source_access(self):
+        from provider_core.payload import PayloadRejected
+
+        hosted = HostedContribution(
+            contribution=self.worker,
+            contribution_type=Inference,
+            host='fixture',
+            allocation_name='fixture',
+            requirements=frozenset()
+        )
+
+        call = hosted.call(method=Inference.prepare_input)
+        preparation = PreparationRequest(self.sources, self.selection('uninspected'))
+        baseline = json.loads(call.input_codec.encode(preparation))
+
+        for (field_name, proposed_value) in [
+            ('padding_before', True),
+            ('sampling', 'nearest'),
+            ('frequency_mhz', '400'),
+            ('frequency_mhz', float('inf')),
+        ]:
+            document = {**baseline, 'selection': {**baseline['selection'], field_name: proposed_value}}
+
+            with self.subTest(field_name=field_name, proposed_value=proposed_value):
+                with patch('binding._source_access', side_effect=AssertionError('Malformed selection reached source access')):
+                    with self.assertRaises(PayloadRejected):
+                        decoded = call.input_codec.decode(json.dumps(document).encode())
+
+                        self.worker.prepare_input(analysis=self.analysis, preparation=decoded)
+
+    def test_incomplete_inventory_retains_typed_issues_through_the_sdk_codec(self):
+        from nmr_input.inspection import Inventory
+        from provider_core.model_feedback import ModelFeedbackBudgetExceeded, UploadDiagnostic, UploadFeedback
+        from provider_core.payload import JsonDataclassCodec
+        from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
+
+        archive = io.BytesIO()
+
+        with zipfile.ZipFile(archive, 'w') as output:
+            output.writestr('valid.nmrium', spectrum_bytes())
+            output.writestr('unsupported.nmrium', spectrum_bytes().replace(b'"version": 21', b'"version": 22'))
+
+        self.retain(archive.getvalue())
+        inventory = self.inspect()
+
+        self.assertFalse(inventory.complete)
+        self.assertEqual(len(inventory.representations), 1)
+        self.assertEqual(len(inventory.issues), 1)
+        codec = JsonDataclassCodec.for_type(Inventory)
+        copied = codec.decode(codec.encode(inventory))
+
+        self.assertEqual(copied.issues[0].diagnostic, inventory.issues[0].diagnostic)
+        self.assertEqual(copied.issues[0].source.member, 'unsupported.nmrium')
+
+        uploads = UploadSet(self.sources.job_ref, (UploadMember('upload:test', 'authored archive', len(archive.getvalue()), None),))
+        owner = UploadFeedback(job_ref=self.sources.job_ref, uploads=uploads, maximum_bytes=1)
+
+        with self.assertRaises(ModelFeedbackBudgetExceeded):
+            owner.encode(
+                codec=JsonDataclassCodec.for_type(Inventory),
+                value=inventory,
+                sources=('upload:test',),
+                diagnostics=(UploadDiagnostic('upload:test', inventory.issues[0].diagnostic),),
+            )
+
+        self.assertEqual(len(inventory.representations), 1)
+
     def test_declarations_import_without_the_scientific_stack(self):
         import_check = subprocess.run(
             [
@@ -25,7 +93,7 @@ class InputBindingNormativeTests(InputBindingCase):
 import sys
 class RefuseScience:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'torch', 'numpy', 'nmr_input', 'moldetr'}:
+        if fullname.split('.')[0] in {'torch', 'numpy', 'nmrglue', 'scipy', 'moldetr'}:
             raise AssertionError('Declaration imported science: ' + fullname)
 sys.meta_path.insert(0, RefuseScience())
 from binding import Inference
@@ -59,16 +127,16 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
         decoded = inspect.input_codec.decode(payload=inspect.input_codec.encode(inspection))
         inventory_result = self.worker.inspect_source(analysis=self.analysis, inspection=decoded)
         inventory_result = inspect.result_codec.decode(payload=inspect.result_codec.encode(inventory_result))
-        (representation,) = inventory_result.inventory['representations']
+        (representation,) = inventory_result.representations
 
-        self.assertTrue(inventory_result.inventory['complete'])
+        self.assertTrue(inventory_result.complete)
 
         preparation_call = hosted.call(method=Inference.prepare_input)
-        selection = self.selection(representation['id'], noise_seed=17, noise_frac=.02, threshold=.9)
+        selection = self.selection(representation.id, noise_seed=17, noise_frac=.02, threshold=.9)
         preparation = PreparationRequest(self.sources, selection)
         decoded = preparation_call.input_codec.decode(payload=preparation_call.input_codec.encode(preparation))
         prepared_input = self.worker.prepare_input(analysis=self.analysis, preparation=decoded)
-        prepared_input = preparation_call.result_codec.decode(payload=preparation_call.result_codec.encode(prepared_input))
+        prepared_input = preparation_call.result_codec.decode(payload=preparation_call.result_codec.encode(prepared_input)).outcome
         grid = 3. - np.arange(6144) / (400. * 5.12)
         expected = np.where(grid >= 2, 6 - 2 * grid, np.where(grid >= 1, 2 * grid - 2, 1 - grid))
 
@@ -96,11 +164,11 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
             output.writestr('other/spectrum.nmrium', spectrum_bytes(nucleus='13C'))
 
         self.retain(archive.getvalue())
-        (first,) = self.inspect(member='experiment/spectrum.nmrium').inventory['representations']
-        (other,) = self.inspect(member='other/spectrum.nmrium').inventory['representations']
+        (first,) = self.inspect(member='experiment/spectrum.nmrium').representations
+        (other,) = self.inspect(member='other/spectrum.nmrium').representations
 
-        self.assertEqual(other['metadata']['nucleus'], '13C')
-        prepared = self.prepare_selection(first['id'])
+        self.assertEqual(other.metadata['nucleus'], '13C')
+        prepared = self.prepare_selection(first.id)
 
         self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
         self.assertEqual(prepared.provenance['sources'][0]['source']['member'], 'experiment/spectrum.nmrium')
@@ -110,10 +178,10 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
             (axis, intensities) = (archive['ppm_axis_padded'], np.real(archive['spectrum_padded']))
 
         self.retain(spectrum_bytes(axis, intensities))
-        (representation,) = self.inspect().inventory['representations']
+        (representation,) = self.inspect().representations
 
         prepared = self.prepare_selection(
-            representation['id'],
+            representation.id,
             sampling='as_stored',
             frequency_mhz=500.13,
             ppm_left=float(axis[0]),

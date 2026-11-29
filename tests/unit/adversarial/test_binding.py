@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
+from nmr_diagnostics import render
 from moldetr import inference
 from moldetr.postprocess import load_extrema
 
@@ -137,8 +138,11 @@ class BindingAdversarialTests(CheckpointCase):
         self.assertEqual(calls, 3)
         self.assertTrue(result.replies[0].predictions)
         self.assertEqual(result.replies[0], result.replies[4])
-        for failure, exception_type, message in zip(result.replies[1:4], ["ValueError", "RuntimeError", "ValueError"],
-                                                    ["exactly 6144", "fixture detector failure", "positive sampling density"]):
-            self.assertEqual(failure.exception_type, exception_type)
-            self.assertIn(message, failure.message)
-            self.assertEqual(failure.diagnostic["message"], failure.message)
+        expected_types = ['ValueError', 'RuntimeError', 'DiagnosticError']
+        for failure, exception_type in zip(result.replies[1:4], expected_types, strict=True):
+            self.assertTrue(failure.diagnostic.error_type.endswith(exception_type))
+            self.assertNotIn('fixture detector failure', render(failure.diagnostic))
+        self.assertEqual(len({failure.diagnostic.occurrence for failure in result.replies[1:4]}), 3)
+        self.assertIsNone(result.replies[1].diagnostic.origin)
+        self.assertIsNone(result.replies[2].diagnostic.origin)
+        self.assertIsNotNone(result.replies[3].diagnostic.origin)

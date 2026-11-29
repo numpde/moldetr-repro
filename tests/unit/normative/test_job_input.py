@@ -2,7 +2,7 @@
 
 from dataclasses import asdict, replace
 
-from provider_core.contribution_errors import CallRejected
+from provider_core.conversation import ToolRejected
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
 from unittest.mock import patch
 
@@ -15,7 +15,7 @@ class JobInputNormativeTests(JobInputCase):
         membership = UploadSet(self.uploads.job_ref, (self.uploads.member, second))
 
         with patch.object(self.uploads, 'inspect', return_value=membership):
-            with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+            with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
                 await self.select()
 
             selection = await self.select()
@@ -26,6 +26,7 @@ class JobInputNormativeTests(JobInputCase):
 
         self.assertEqual(self.uploads.transfers, 2)
         self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
+
         self.assertEqual(
             [source['source']['upload_ref'] for source in prepared.provenance['sources']],
             [self.uploads.member.upload_ref],
@@ -49,8 +50,11 @@ class JobInputNormativeTests(JobInputCase):
         selection = await self.select()
         analysis = self.inputs.analysis
 
-        with self.assertRaises(CallRejected):
-            await self.prepare_input(replace(selection, frequency_mhz=0.))
+        with self.assertRaises(ToolRejected) as rejected:
+            await self.prepare_input(replace(selection, frequency_mhz=-9876.))
+
+        self.assertNotIn('-9876', str(rejected.exception))
+        self.assertEqual(rejected.exception.input_origins, frozenset())
 
         await self.prepare_input(selection)
         self.assertIs(self.inputs.analysis, analysis)

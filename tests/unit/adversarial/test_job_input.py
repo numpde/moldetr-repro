@@ -1,11 +1,17 @@
 """Changed membership and uncertain work cannot silently reuse a scientific choice."""
 
 import asyncio
+import time
 from dataclasses import replace
 from unittest.mock import patch
 
-from provider_core.contribution_errors import CallRejected
+from provider_core.conversation import ToolRejected
 from provider_core.submission import Submission
+from provider_core.upload_file import UploadFailed
+from provider_core.validation.errors import ValueRejected
+from nmr_input.inspection import InspectionIssue
+from nmr_input.refs import SourceRef
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
 
 from job_input import JobInput, SelectionEvidence
 from job_input_fixtures import AcquiredSources, JobInputCase
@@ -13,6 +19,37 @@ from input_fixtures import spectrum_bytes
 
 
 class JobInputAdversarialTests(JobInputCase):
+    async def assert_foreign_inventory_refused(self, *, issue):
+        second = replace(self.uploads.member, upload_ref='upload:second')
+        membership = UploadSet(self.uploads.job_ref, (self.uploads.member, second))
+
+        with patch.object(self.uploads, 'inspect', return_value=membership):
+            with self.assertRaises(ToolRejected):
+                await self.select()
+
+            inventory = await self.inspect_source()
+
+            await self.inputs.inspect_source(second.upload_ref, require_execution=self.require_execution)
+
+            if issue:
+                foreign = replace(inventory, issues=(InspectionIssue(SourceRef(second.upload_ref), 'Fixture issue'),))
+            else:
+                representation = replace(inventory.representations[0], sources=(SourceRef(second.upload_ref),))
+                foreign = replace(inventory, representations=(representation,))
+
+            with patch.object(self.inputs, '_invoke', return_value=foreign):
+                with self.assertRaisesRegex(ValueRejected, 'source references include another Upload'):
+                    await self.inspect_source()
+
+            with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
+                await self.select()
+
+    async def test_foreign_representation_cannot_redirect_preparation_to_another_cached_upload(self):
+        await self.assert_foreign_inventory_refused(issue=False)
+
+    async def test_foreign_issue_cannot_borrow_another_current_uploads_disclosure(self):
+        await self.assert_foreign_inventory_refused(issue=True)
+
     async def test_failed_open_cannot_admit_inspection_and_can_retire(self):
         await self.inputs.retire()
         uploads = AcquiredSources()
@@ -26,6 +63,8 @@ class JobInputAdversarialTests(JobInputCase):
             maximum_bytes=1048576,
             maximum_total_bytes=1048576,
             retirement_seconds=5,
+            file_retirement_seconds=1,
+            expires_at=time.monotonic() + 60,
         )
 
         self.addAsyncCleanup(inputs.retire)
@@ -37,7 +76,7 @@ class JobInputAdversarialTests(JobInputCase):
         self.assertFalse(inputs.workspace.directory.exists())
         self.assertTrue(uploads.retired)
 
-        with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
+        with self.assertRaises(UploadFailed):
             await inputs.inspect_source('upload:fixture', require_execution=self.require_execution)
 
         await inputs.retire()
@@ -47,7 +86,7 @@ class JobInputAdversarialTests(JobInputCase):
         self.uploads.member = replace(self.uploads.member, content_hash=None)
         initial = self.uploads.member
 
-        with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
             await self.select()
 
         selection = await self.select()
@@ -55,13 +94,13 @@ class JobInputAdversarialTests(JobInputCase):
         initial_hash = prepared.provenance['sources'][0]['sha256']
         self.uploads.member = replace(initial, description='intermediate membership')
 
-        with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
             await self.prepare_input(selection)
 
         self.uploads.member = initial
         self.uploads.contents = spectrum_bytes(intensities=(0., 3., 0., 1.))
 
-        with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
             await self.prepare_input(selection)
 
         selection = await self.select()
@@ -74,10 +113,10 @@ class JobInputAdversarialTests(JobInputCase):
         selection = await self.select()
         self.uploads.member = replace(self.uploads.member, description='changed instructions')
 
-        with self.assertRaisesRegex(CallRejected, 'Uploads changed'):
+        with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
             await self.prepare_input(selection)
 
-        with self.assertRaisesRegex(CallRejected, 'Inspect the representation'):
+        with self.assertRaisesRegex(ToolRejected, 'Inspect the representation'):
             await self.prepare_input(selection)
 
         selection = await self.select()
@@ -89,10 +128,10 @@ class JobInputAdversarialTests(JobInputCase):
         selection = await self.select()
         original = self.inputs.submission
 
-        with self.assertRaisesRegex(CallRejected, 'evidence'):
+        with self.assertRaisesRegex(ToolRejected, 'evidence'):
             await self.prepare_input(selection, SelectionEvidence('', 'region'))
 
-        with self.assertRaisesRegex(CallRejected, 'current Job Upload list'):
+        with self.assertRaisesRegex(ToolRejected, 'current Job Upload list'):
             await self.inputs.inspect_source('upload:other', require_execution=self.require_execution)
 
         self.assertIs(self.inputs.submission, original)
@@ -118,7 +157,7 @@ class JobInputAdversarialTests(JobInputCase):
 
         self.assertTrue(self.directory.is_dir())
 
-        with self.assertRaisesRegex(RuntimeError, 'settled Job input session'):
+        with self.assertRaises(UploadFailed):
             await self.inspect_source()
 
         await self.inputs.retire()
