@@ -10,6 +10,13 @@ from job_input_fixtures import JobInputCase
 
 
 class JobInputNormativeTests(JobInputCase):
+    async def test_duplicate_open_preserves_the_original_input_session(self):
+        with self.assertRaisesRegex(RuntimeError, 'Cannot open this Job input session again'):
+            await self.inputs.open()
+
+        await self.select()
+        self.assertFalse(self.host.retiring)
+
     async def test_inspection_and_preparation_read_only_the_selected_uploads(self):
         second = replace(self.uploads.member, upload_ref='upload:second')
         self.uploads.additional_members = (second,)

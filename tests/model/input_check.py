@@ -2,7 +2,6 @@
 import asyncio
 import pathlib
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -60,6 +59,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 '--status-directory',
                 str(status),
                 '--owner-session-lifetime',
+                '--source-cache',
                 '--startup-seconds',
                 '10',
                 '--terminate-seconds',
@@ -107,12 +107,10 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
 
                 inputs = JobInput(
                     uploads=uploads,
-                    directory=root / 'sources',
                     host=host,
                     contribution=contribution,
                     operation_policy=OperationPolicy(5, 60, 5, 1048576, 1048576),
                     retirement_seconds=4,
-                    file_retirement_seconds=.2,
                     expires_at=expires_at,
                 )
 
@@ -179,27 +177,10 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     await self.check_failed_grant_reconciliation(inputs, uploads, valid_selection, evidence)
                     print({'expired_unstarted_call_reused_same_analysis': True, 'stale_selection_rejected_before_submit': True, 'changed_member_reacquired': True}, flush=True)
 
-                deleted = []
-                original_remove = shutil.rmtree
+                async with asyncio.timeout_at(expires_at + 1):
+                    await inputs.workspace.wait_closed()
 
-                def checked_remove(directory, *args, **kwargs):
-                    if pathlib.Path(directory) == inputs.workspace.directory:
-                        if blocked:
-                            with self.assertRaises(ProcessLookupError):
-                                os.kill(child_pid, 0)
-
-                            self.assertTrue(session.retirement.scratch_released)
-
-                        deleted.append(time.monotonic())
-
-                    return original_remove(directory, *args, **kwargs)
-
-                with patch('provider_core.upload_workspace.shutil.rmtree', checked_remove):
-                    async with asyncio.timeout_at(expires_at + 1):
-                        await inputs.workspace.wait_closed()
-
-                self.assertEqual(len(deleted), 1)
-                self.assertLess(deleted[0], expires_at)
+                self.assertLess(time.monotonic(), expires_at)
                 self.assertFalse(inputs.workspace.directory.exists())
                 self.assertTrue(inputs.workspace.receipts)
                 original_calls = inputs.calls
@@ -210,7 +191,11 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(inputs.calls, original_calls)
 
                 if blocked:
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child_pid, 0)
+
                     self.assertEqual(session.retirement.returncode, -signal.SIGKILL)
+                    self.assertTrue(session.retirement.scratch_released)
                     self.assertFalse((root / 'effect').exists())
                     self.assertEqual(list(scratch.iterdir()), [])
                 else:
@@ -264,7 +249,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
         second = replace(uploads.member, upload_ref='upload:other')
         current = [uploads.member, second]
         original_membership = tuple(current)
-        original_acquire = uploads.acquire_file
+        original_acquire = uploads._acquire_to
         refusal = UploadInputRejected('Authored grant refresh changed the source list')
 
         async def inspect_current():
@@ -286,7 +271,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
             raise refusal
 
         uploads.inspect = inspect_current
-        uploads.acquire_file = acquire_current
+        uploads._acquire_to = acquire_current
 
         with self.assertRaises(ToolRejected):
             await inputs.inspect_source(uploads.member.upload_ref, require_execution=lambda: None)

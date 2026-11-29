@@ -9,11 +9,11 @@ dependencies = [
     "rdkit==2025.9.4",
     "pillow==13.0.0",
 
-    # Match the qualified shared runtime baseline in ChefNMR2.
+    # Keep the provider and CPU runtime aligned.
     "anyio==4.15.1",
     "pycparser==3.11",
     "setuptools==84.1.0",
-    "provider-core[api]==0.10.0",
+    "provider-core[api]==0.11.0",
     "nmr-diagnostics==0.1.1",
     "torch==2.15.0+cpu",
     "numpy==2.3.5",
@@ -23,7 +23,7 @@ dependencies = [
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3bc9161aa4716448da4ff3823175551f52bced57/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3522f7b35b732a9236bc725d98852edead1ec67c/simple/provider-core.html"}
 torch = {wheel = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl", sha256 = "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723"}
 
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/d05913e1a60b8474aa39710f743356c7d61d18dd/simple/nmr-input.html"}

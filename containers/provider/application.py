@@ -11,8 +11,6 @@ from dataclasses import dataclass, replace
 from enum import auto
 from functools import partial
 from hashlib import sha256
-import pathlib
-from secrets import token_hex
 
 from pydantic import JsonValue
 from nmr_diagnostics import Sensitive, Sensitivity
@@ -201,17 +199,9 @@ def open_application(deployment, *, clients, interpreter_settings):
         raise ValueRejected(t'MolDeTr source readers require native process retirement; {reader_settings.backend=} should equal {required_reader_backend=}.')
 
     policy = deployment['input']
-    directory = pathlib.Path(policy['directory'])
-
-    if not directory.is_absolute():
-        supplied_directory = Sensitive(str(directory), Sensitivity.OPERATOR)
-
-        raise ValueRejected(t'Cannot share MolDeTr source files: {supplied_directory=} should be absolute.')
-
     limits = UploadLimits(**policy['limits'])
 
-    for seconds in (policy['cache_seconds'], policy['file_retirement_seconds'], policy['filesystem_retirement_seconds']):
-        require_positive_number(seconds)
+    require_positive_number(policy['cache_seconds'])
 
     store_origin = require_store_origin(deployment['upload_store']['origin'])
     store_http = https_settings(deployment['upload_store'], 'MolDeTr Upload store', read_startup_file)
@@ -240,8 +230,7 @@ def open_application(deployment, *, clients, interpreter_settings):
 
             retirement_seconds = (
                 host.reader_retirement_seconds + clients.settings.http.retirement_seconds
-                + store_http.retirement_seconds + policy['file_retirement_seconds']
-                + policy['filesystem_retirement_seconds']
+                + store_http.retirement_seconds + host.session.retirement_seconds
             )
 
             uploads = JobUploads(job_ref, api=clients.new_api(), store=store_http.new_transport(), store_origin=store_origin, limits=limits)
@@ -249,12 +238,10 @@ def open_application(deployment, *, clients, interpreter_settings):
 
             inputs = JobInput(
                 uploads=uploads,
-                directory=directory / token_hex(16),
                 host=host,
                 contribution=contribution,
                 operation_policy=reader_settings.operation_policy,
                 retirement_seconds=retirement_seconds,
-                file_retirement_seconds=policy['file_retirement_seconds'],
                 expires_at=expires_at,
             )
 

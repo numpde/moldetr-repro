@@ -3,10 +3,10 @@ name = "moldetr-provider"
 version = "1"
 requires-python = "==3.14.10"
 dependencies = [
-    # Keep the shared provider and CPU runtime aligned with ChefNMR2.
+    # Keep the provider and CPU runtime aligned.
     "anyio==4.15.1",
     "pycparser==3.11",
-    "provider-core[api]==0.10.0",
+    "provider-core[api]==0.11.0",
     "nmr-diagnostics==0.1.1",
     "nmr-input==0.2.3",
 ]
@@ -15,6 +15,6 @@ dependencies = [
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3bc9161aa4716448da4ff3823175551f52bced57/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3522f7b35b732a9236bc725d98852edead1ec67c/simple/provider-core.html"}
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/d05913e1a60b8474aa39710f743356c7d61d18dd/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html"}

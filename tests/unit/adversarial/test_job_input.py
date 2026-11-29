@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from provider_core.conversation import ToolRejected
 from provider_core.upload_file import UploadFailed
+from provider_core.upload_workspace import UploadWorkspaceExpired
 from provider_core.validation.errors import ValueRejected
 from nmr_input.inspection import InspectionIssue
 from nmr_input.refs import SourceRef
@@ -51,12 +52,10 @@ class JobInputAdversarialTests(JobInputCase):
 
         inputs = JobInput(
             uploads=uploads,
-            directory=self.directory.parent / 'failed-open',
             host=self.host,
             contribution=self.contribution,
             operation_policy=self.policy,
             retirement_seconds=5,
-            file_retirement_seconds=1,
             expires_at=time.monotonic() + 60,
         )
 
@@ -127,20 +126,36 @@ class JobInputAdversarialTests(JobInputCase):
         self.assertIs(self.inputs.calls, original)
         self.assertEqual(self.uploads.transfers, 1)
 
-    async def test_unconfirmed_readers_keep_sources_for_retirement_retry(self):
-        await self.select()
+    async def test_unopened_input_retires_without_source_acquisition(self):
+        await self.check_unopened_retirement(expired=False)
 
-        with patch.object(self.inputs.calls, 'close', side_effect=RuntimeError('reader cleanup failed')):
-            with self.assertRaises(BaseExceptionGroup):
-                await self.inputs.retire()
+    async def test_insufficient_lifetime_preserves_the_original_expiry_refusal(self):
+        await self.check_unopened_retirement(expired=True)
 
-        self.assertTrue(self.directory.is_dir())
-
-        with self.assertRaises(UploadFailed):
-            await self.inspect_source()
-
+    async def check_unopened_retirement(self, *, expired):
         await self.inputs.retire()
-        self.assertFalse(self.directory.exists())
+        uploads = AcquiredSources()
+
+        inputs = JobInput(
+            uploads=uploads,
+            host=self.host,
+            contribution=self.contribution,
+            operation_policy=self.policy,
+            retirement_seconds=5,
+            expires_at=time.monotonic() + (4 if expired else 60),
+        )
+
+        self.addAsyncCleanup(inputs.retire)
+
+        if expired:
+            with self.assertRaises(UploadWorkspaceExpired):
+                await inputs.open()
+
+        await inputs.retire()
+        self.assertIsNone(uploads.observed_membership)
+        self.assertEqual(uploads.transfers, 0)
+        self.assertTrue(uploads.retired)
+        self.assertFalse(self.host.retiring)
 
     async def test_permission_is_rechecked_after_acquisition_before_dispatch(self):
         checks = 0

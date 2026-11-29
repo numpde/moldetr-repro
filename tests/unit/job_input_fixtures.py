@@ -1,7 +1,6 @@
 """Controlled acquisition around the real SDK analysis and input operations."""
 
 import hashlib
-import os
 import time
 from unittest.mock import AsyncMock
 import pathlib
@@ -50,15 +49,20 @@ class AcquiredSources:
 
         return self.observed_membership
 
-    async def acquire_file(self, upload_ref, *, directory_fd, retirement_seconds):
+    async def _acquire_to(self, upload_ref, *, workspace, on_verified):
         self.transfers += 1
-        name = 'source-' + str(self.transfers)
-        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+        digest = 'sha256:' + hashlib.sha256(self.contents).hexdigest()
+        writer = workspace.incoming_file(expected_bytes=len(self.contents), expected_hash=digest)
 
-        with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(self.contents)
+        await writer.create()
+        await writer.validate()
+        await writer.write(self.contents)
+        committed = await writer.finish()
+        receipt = VerifiedUploadFile(self.job_ref, upload_ref, len(self.contents), digest, committed['name'])
 
-        return VerifiedUploadFile(self.job_ref, upload_ref, len(self.contents), 'sha256:' + hashlib.sha256(self.contents).hexdigest(), name)
+        on_verified(receipt)
+
+        return receipt
 
     async def retire(self):
         self.retired = True
@@ -66,9 +70,9 @@ class AcquiredSources:
 
 class JobInputCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.directory = pathlib.Path(self.enterContext(TemporaryDirectory())) / 'sources'
+        root = pathlib.Path(self.enterContext(TemporaryDirectory()))
+        self.root = root
 
-        root = self.directory.parent
         (endpoint, scratch, status) = ((root / name) for name in ('endpoint', 'scratch', 'status'))
 
         for location in (endpoint, scratch, status):
@@ -94,6 +98,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
                 '--status-directory',
                 str(status),
                 '--owner-session-lifetime',
+                '--source-cache',
                 '--startup-seconds',
                 '5',
                 '--terminate-seconds',
@@ -138,12 +143,10 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
 
         self.inputs = JobInput(
             uploads=self.uploads,
-            directory=self.directory,
             host=self.host,
             contribution=self.contribution,
             operation_policy=self.policy,
             retirement_seconds=5,
-            file_retirement_seconds=1,
             expires_at=time.monotonic() + 60,
         )
 
@@ -151,6 +154,10 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         self.evidence = SelectionEvidence('Job specifies a 400 MHz spectrometer.', 'Job requests 3 to 0 ppm.')
 
         await self.inputs.open()
+
+    @property
+    def directory(self):
+        return self.inputs.workspace.directory
 
     async def retire_host(self):
         await settle_cleanup(self.host.retire())

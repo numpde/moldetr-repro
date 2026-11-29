@@ -1,8 +1,8 @@
 """Keep downloaded Upload copies while a Job can inspect or prepare their spectra.
 
 Composition supplies JobUploads with its API/store authority and budgets, and
-a started SDK contribution whose worker can read the workspace at the same
-absolute path. This owner borrows that contribution. Retirement closes this
+a started SDK contribution whose runner owns the source-cache lifetime. This
+owner borrows that contribution. Retirement closes this
 Job's analysis and source workspace; the SDK may retire the native host when
 its readers do not settle. Composition must isolate it from unrelated work.
 
@@ -59,44 +59,36 @@ class JobInput:
         self,
         *,
         uploads,
-        directory,
         host,
         contribution,
         operation_policy,
         retirement_seconds,
-        file_retirement_seconds,
         expires_at
     ):
         self.uploads = uploads
-        self.host = host
-        self.contribution = contribution
-        self.operation_policy = operation_policy
+        self.calls = AnalysisCalls(host=host, contribution=contribution, operation_policy=operation_policy)
 
         self.workspace = UploadWorkspace(
-            directory,
+            self.calls.source_workspace(expires_at=expires_at),
             uploads=uploads,
             retirement_seconds=retirement_seconds,
-            file_retirement_seconds=file_retirement_seconds,
-            expires_at=expires_at,
-            retire_readers=self._close_input_analysis,
+            retire_readers=self.calls.close,
         )
 
-        self.calls = None
         self._inspected_membership = None
         self._inspection_failure = None
         self._representations = {}
         self._serial = asyncio.Lock()
+        self._opened = False
         self._retiring = False
 
     async def open(self):
         async with self._serial:
-            if not ((self.calls is None) and (not self._retiring)):
-                raise RuntimeError(f'Cannot open this Job input session again: {self.calls=}, {self._retiring=}')
+            if not ((not self._opened) and (not self._retiring)):
+                raise RuntimeError(f'Cannot open this Job input session again: {self._opened=}, {self._retiring=}')
 
             try:
-                self.workspace.open()
-                self.calls = AnalysisCalls(host=self.host, contribution=self.contribution, operation_policy=self.operation_policy)
-
+                await self.workspace.open()
                 await self.workspace.inspect()
             except BaseException as original:
                 self._retiring = True
@@ -108,6 +100,8 @@ class JobInput:
 
                 raise
 
+            self._opened = True
+
         return self.members
 
     @property
@@ -117,7 +111,7 @@ class JobInput:
     def _require_open(self):
         self.workspace.require_available()
 
-        if not ((self.calls is not None) and (self.members is not None) and (not self._retiring)):
+        if not ((self.members is not None) and (not self._retiring)):
             raise RuntimeError(f'Cannot select input outside an open Job input session: {self.calls=}, {self._retiring=}')
 
         if not (self._inspection_failure is None):
@@ -251,12 +245,6 @@ class JobInput:
 
             raise ModelWindowExpired() from error
 
-    async def _close_input_analysis(self, *, deadline):
-        self._retiring = True
-
-        if self.calls is not None:
-            await self.calls.close(deadline=deadline)
-
     async def retire(self):
         self._retiring = True
 
@@ -266,12 +254,11 @@ class JobInput:
             async with self._serial:
                 await self.workspace.retire()
 
-        if self.calls is not None:
-            unreported = self.calls.unreported_failure
+        unreported = self.calls.unreported_failure
 
-            if unreported is not None:
-                with failures.capture():
-                    raise unreported
+        if unreported is not None:
+            with failures.capture():
+                raise unreported
 
         failures.raise_if_any()
 

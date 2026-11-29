@@ -10,7 +10,6 @@ from dataclasses import asdict, replace
 import hashlib
 import importlib.metadata
 import json
-import os
 import pathlib
 import platform
 import subprocess
@@ -33,7 +32,7 @@ from provider_core.runner_session import RunnerSession
 from provider_core.upload_file import VerifiedUploadFile
 from provider_core.uploads import UploadLimits
 
-from binding import Inference, construct
+from binding import Inference, InputReader, construct, construct_input
 
 from wire import (
     InputSelection,
@@ -45,8 +44,8 @@ from wire import (
 
 
 class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
-    async def check_input_workflow(self, settings, runner_config, checkpoint, amplitudes, axis, expected):
-        """Keep inspection and preparation in one real SDK analysis, then predict."""
+    async def check_input_workflow(self, settings, amplitudes, axis):
+        """Prepare exact S10 amplitudes in a source-only worker before prediction."""
 
         with TemporaryDirectory(prefix='moldetr-uploads-') as directory:
             source = pathlib.Path(directory) / 'spectrum.nmrium'
@@ -88,33 +87,37 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                     return self.observed_membership
 
-                async def acquire_file(self, upload_ref, *, directory_fd, retirement_seconds):
-                    descriptor = os.open(receipt.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+                async def _acquire_to(self, upload_ref, *, workspace, on_verified):
+                    writer = workspace.incoming_file(expected_bytes=receipt.byte_length, expected_hash=receipt.content_hash)
 
-                    with os.fdopen(descriptor, 'wb') as stream:
-                        stream.write(contents)
+                    await writer.create()
+                    await writer.validate()
+                    await writer.write(contents)
+                    committed = await writer.finish()
+                    verified = replace(receipt, name=committed['name'])
 
-                    return receipt
+                    on_verified(verified)
+
+                    return verified
 
                 async def retire(self):
                     pass
 
+            runner_config = await self.start_runner(role='moldetr-input', source_cache=True)
             session = RunnerSession.from_config(runner_config)
 
             async with settings.open_contribution(
-                contribution_type=Inference,
-                constructor=construct,
-                startup=dict(checkpoint_path=str(checkpoint), device='cpu'),
+                contribution_type=InputReader,
+                constructor=construct_input,
+                startup={},
                 process_session=session,
             ) as (host, hosted):
                 inputs = JobInput(
                     uploads=FixtureAcquisition(),
-                    directory=pathlib.Path(directory) / 'acquired',
                     host=host,
                     contribution=hosted,
                     operation_policy=settings.operation_policy,
                     retirement_seconds=host.reader_retirement_seconds + 2,
-                    file_retirement_seconds=1,
                     expires_at=time.monotonic() + 180,
                 )
 
@@ -147,23 +150,6 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(prepared.prediction_input.amplitudes, amplitudes)
                     self.assertEqual(prepared.provenance['sources'][0]['sha256'], receipt.content_hash)
-                    predicted = await inputs.calls.invoke(method=Inference.predict_batch, scientific_input=PredictionBatch([prepared.prediction_input]), require_execution=require_execution)
-                    (prediction_result,) = predicted.replies
-
-                    self.assertIsInstance(prediction_result, PredictionResult)
-
-                    self.assertEqual(
-                        [p['proton_count'] for p in prediction_result.predictions],
-                        [p['proton_count'] for p in expected.predictions]
-                    )
-
-                    for (actual, reference) in zip(prediction_result.predictions, expected.predictions, strict=True):
-                        self.assertAlmostEqual(actual['chemical_shift_ppm'], reference['chemical_shift_ppm'])
-
-                        self.assertAlmostEqual(
-                            actual['chemical_shift_hz'],
-                            reference['chemical_shift_hz'] * 5.12 / prepared.prediction_input.points_per_hz
-                        )
                 finally:
                     await inputs.retire()
                     self.assertFalse(inputs.workspace.directory.exists())
@@ -171,6 +157,63 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session.retirement.returncode, 0)
             self.assertTrue(session.retirement.scratch_released)
             self.assertTrue(source.exists(), 'Worker retirement must not delete provider-owned Uploads')
+
+    async def start_runner(self, *, role, source_cache):
+        temporary = TemporaryDirectory(prefix=role + '-')
+
+        self.addCleanup(temporary.cleanup)
+        root = pathlib.Path(temporary.name)
+        (endpoint, scratch, status) = [(root / name) for name in ('endpoint', 'scratch', 'status')]
+
+        for directory in (endpoint, scratch, status):
+            directory.mkdir(mode=0o700)
+
+        lease = endpoint / '.owner-session.lock'
+
+        lease.touch(mode=0o600)
+        socket = endpoint / 'runner.sock'
+
+        runner = subprocess.Popen(
+            [
+                sys.executable,
+                '-B',
+                '-m',
+                'provider_core.runner',
+                '--role',
+                role,
+                '--socket',
+                str(socket),
+                '--scratch',
+                str(scratch),
+                '--status-directory',
+                str(status),
+                '--owner-session-lifetime',
+                *(['--source-cache'] if source_cache else []),
+                '--startup-seconds',
+                '30',
+                '--terminate-seconds',
+                '10',
+                '--kill-seconds',
+                '5',
+                '--cleanup-seconds',
+                '10',
+                '--',
+                sys.executable,
+                '-B',
+                '-m',
+                'provider_core.process_worker',
+            ],
+            stdin=subprocess.DEVNULL
+        )
+
+        self.addAsyncCleanup(self.stop_runner, runner)
+
+        async with asyncio.timeout(30):
+            while not socket.exists():
+                self.assertIsNone(runner.poll(), 'SDK runner exited before opening its socket')
+                await asyncio.sleep(.02)
+
+        return dict(role=role, socket=str(socket), lease_file=str(lease), startup_seconds=30, retirement_seconds=30)
 
     async def stop_runner(self, runner_process):
         if runner_process.poll() is None:
@@ -230,59 +273,6 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             self.assertAlmostEqual(prediction['coupling_constants_hz'][0], published['max_j_hz'], delta=.05)
             self.assertAlmostEqual(prediction['linewidth_hz'], published['linewidth_hz'], delta=.05)
 
-        temporary = TemporaryDirectory(prefix='moldetr-model-')
-
-        self.addCleanup(temporary.cleanup)
-        root = pathlib.Path(temporary.name)
-        (endpoint, scratch, status) = [(root / name) for name in ('endpoint', 'scratch', 'status')]
-
-        for directory in (endpoint, scratch, status):
-            directory.mkdir(mode=0o700)
-
-        lease = endpoint / '.owner-session.lock'
-
-        lease.touch(mode=0o600)
-        socket = endpoint / 'runner.sock'
-
-        runner = subprocess.Popen(
-            [
-                sys.executable,
-                '-B',
-                '-m',
-                'provider_core.runner',
-                '--role',
-                'moldetr',
-                '--socket',
-                str(socket),
-                '--scratch',
-                str(scratch),
-                '--status-directory',
-                str(status),
-                '--owner-session-lifetime',
-                '--startup-seconds',
-                '30',
-                '--terminate-seconds',
-                '10',
-                '--kill-seconds',
-                '5',
-                '--cleanup-seconds',
-                '10',
-                '--',
-                sys.executable,
-                '-B',
-                '-m',
-                'provider_core.process_worker',
-            ],
-            stdin=subprocess.DEVNULL
-        )
-
-        self.addAsyncCleanup(self.stop_runner, runner)
-
-        async with asyncio.timeout(30):
-            while not socket.exists():
-                self.assertIsNone(runner.poll(), 'SDK runner exited before opening its socket')
-                await asyncio.sleep(.02)
-
         settings = ExecutionSettings(
             {
                 'backend': 'process',
@@ -306,9 +296,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        runner_config = dict(role='moldetr', socket=str(socket), lease_file=str(lease), startup_seconds=30, retirement_seconds=30)
-
-        await self.check_input_workflow(settings, runner_config, checkpoint, amplitudes, axis, expected[0])
+        await self.check_input_workflow(settings, amplitudes, axis)
+        runner_config = await self.start_runner(role='moldetr', source_cache=False)
 
         call = settings.open_process_call(
             runner=runner_config,

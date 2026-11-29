@@ -57,13 +57,13 @@ source, checksum and CC BY 4.0 attribution.
 
 ## Package inputs
 
-The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.10.0 and
+The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.11.0 and
 `nmr-diagnostics` 0.1.1 through immutable package pages and SHA-256 wheel locks;
 the provider pins the same shared releases.
 
 SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
-file contracts. The migration's exact-wheel qualification is retained under
-`tmp/qualification/sdk010/`.
+file contracts. Native source-cache qualification is retained in
+`tmp/qualification/current-input/cache-owner-*.log`.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
 without downloading wheel payloads. CUDA release adoption remains deferred; its
@@ -98,12 +98,14 @@ reuses receipts for
 unchanged Uploads, and retains inspected representation identities across input
 corrections. Preparation records the interpreter's stated frequency and region evidence
 alongside source hashes and processing facts. The caller supplies an absolute
-cache expiry and separate file and aggregate retirement allowances. The SDK
-automatically seals access and stops readers before removing source files;
+cache expiry and an aggregate retirement allowance. The SDK keeps source files
+and writer descriptors in the dedicated reader process. Its independent runner
+enforces expiry even if the provider stops, killing and reaping an uncooperative
+reader before removing source files;
 unconfirmed cleanup is an explicit failure. An uncertain worker outcome prevents
 another proposal.
-Composition must provide a private workspace visible to the worker at the same
-absolute path. Its `interpret` operation uses SDK turns, typed tools and bounded
+The provider requires no source-cache directory or shared source volume. Its
+`interpret` operation uses SDK turns, typed tools and bounded
 Upload feedback to list, inspect, correct and prepare a selection. A model window
 can hand off only after the original work is confirmed unstarted and settled.
 `main.py` now composes SDK `JobService` with an application resource factory. Each
@@ -126,15 +128,17 @@ shared API, interpreter, model, batch, execution and service sections, supply:
   failure stops the service. MolDeTr's readiness callback supplies the current
   interpreter cooldown to the SDK before START; it starts no polling loop.
 - `input_runner`: a separate SDK runner socket/lease and startup/retirement
-  allowances. Its CPU worker must have the scientific input dependencies.
+  allowances. Start that runner with `--source-cache`; its Linux x86-64 worker
+  permits threads and refuses process creation. It must have the scientific
+  input dependencies. Keep the resident prediction runner outside this profile.
 - `input_execution`: SDK process-host, operation and resource settings for that
   reader. It must use the process backend.
-- `input.directory`: a private, absolute source-cache root visible at the same
-  path in provider and input worker. Supply `cache_seconds`,
-  `file_retirement_seconds`, `filesystem_retirement_seconds` and
-  `maximum_feedback_bytes` in the same section. The application derives the
-  aggregate teardown reserve from native, API, store, file and filesystem
-  allowances; the interpreter stops admission before that reserve begins.
+- `input`: supply `cache_seconds` and `maximum_feedback_bytes`. The application
+  derives the aggregate teardown reserve from reader, API and store retirement
+  allowances, with the native session allowance also reserved for the final
+  source-close acknowledgement. This is graceful-close headroom; the independent
+  runner owns the fixed removal deadline. The interpreter stops admission before
+  the aggregate reserve begins.
   `cache_seconds` must leave a work interval beyond that aggregate reserve;
   the SDK refuses opening a workspace when no such interval remains.
 - `input.limits`: explicit SDK UploadLimits fields `per_source_bytes`,
@@ -144,8 +148,7 @@ shared API, interpreter, model, batch, execution and service sections, supply:
   `proxy_socket` when the store uses a delegated transport. API and
   store exchanges have separate owners from Attempt observation and delivery.
 
-The in-process workspace deadline covers a running provider. Strict expiry after
-provider death requires an externally supervised bounded storage/lifetime owner
-for the shared source cache. A persistent Docker volume alone does not establish
-that guarantee. No deployment or post-crash cache-lifetime qualification is
-claimed here.
+The source-cache runner enforces its lease independently of the provider. Runner
+or host death still requires lifecycle-scoped storage removal by deployment;
+a persistent Docker volume alone does not establish that guarantee. No deployed
+cache-lifetime guarantee is claimed here.
