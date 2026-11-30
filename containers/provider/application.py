@@ -183,6 +183,21 @@ class Session:
         failures.raise_if_any()
 
 
+def source_capacity(deployment):
+    """Project this reader's real Upload policy before deployment changes.
+
+    The deployment supplies working headroom; the installed native binding
+    separately reports the parser staging allowance used by actual reads.
+    """
+    limits = UploadLimits(**deployment['input']['limits'])
+
+    return {
+        'service': 'input-worker',
+        'retained_bytes': limits.total_bytes,
+        'working_bytes': deployment['input']['working_bytes'],
+    }
+
+
 def open_application(deployment, *, clients, interpreter_settings):
     """Capture explicit input policy before opening the provider lifetime."""
     configured_provider = open_provider(deployment)

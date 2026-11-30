@@ -16,6 +16,22 @@ from wire import InspectionRequest, PreparationRequest
 
 
 class InputBindingNormativeTests(InputBindingCase):
+    def test_capacity_probe_and_actual_reads_share_the_parser_construction(self):
+        from nmr_input.access import SourceAccess
+        from binding import source_staging_bytes
+
+        self.retain()
+
+        def one_byte_scope(snapshots, directory):
+            return SourceAccess(snapshots, directory, max_scope_bytes=1)
+
+        with patch('binding._new_source_access', side_effect=one_byte_scope):
+            self.assertEqual(source_staging_bytes(), 1)
+            inventory = self.inspect()
+
+        self.assertEqual(inventory.representations, ())
+        self.assertTrue(inventory.issues)
+
     def test_report_metadata_edits_do_not_change_the_librarys_private_selection(self):
         self.retain()
         (representation,) = self.inspect().representations

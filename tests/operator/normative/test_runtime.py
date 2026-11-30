@@ -12,7 +12,11 @@ class RuntimeNormativeTests(RuntimeFixture):
     def test_up_starts_the_compose_graph_without_an_existing_provider(self):
         runtime = Runtime('unix:///tmp/fake-docker.sock', 'localhost')
 
-        with patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as execute:
+        with (
+            patch.object(runtime, 'config', return_value={}),
+            patch('capacity.check'),
+            patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as execute,
+        ):
             runtime.up()
 
         commands = [call.args[0] for call in execute.call_args_list]
@@ -50,7 +54,11 @@ class RuntimeNormativeTests(RuntimeFixture):
                         events.append('started')
                     return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
-                with patch.object(runtime, 'run', side_effect=run):
+                with (
+                    patch.object(runtime, 'config', return_value={}),
+                    patch('capacity.check'),
+                    patch.object(runtime, 'run', side_effect=run),
+                ):
                     runtime.up()
 
                 self.assertEqual(events, ['stopped', 'inspected', 'started'])

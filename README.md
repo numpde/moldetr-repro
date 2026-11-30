@@ -137,6 +137,13 @@ the local API CA at `secrets/localhost/api-ca.pem`, and the MolDeTr credential
 volume. The shared API proxy and outbox volumes must already exist. Store access
 also needs an explicitly admitted route; the provider has no network interface.
 
+Before stopping any service, `make up` checks the selected provider configuration
+and reader image against the rendered scratch and memory limits. Supply
+`input.working_bytes` as explicit parser/work headroom. Retained Upload bytes,
+the installed parser's staging allowance and that headroom must fit both limits.
+Missing policy or an insufficient limit refuses the operation before shutdown;
+this check does not predict model memory use or arbitrary archive expansion.
+
 Configure the shared API, interpreter, model, batch, execution and service
 sections, including:
 
@@ -156,7 +163,7 @@ sections, including:
   input dependencies. Keep the resident prediction runner outside this profile.
 - `input_execution`: SDK process-host, operation and resource settings for that
   reader. It must use the process backend.
-- `input`: supply `cache_seconds` and `maximum_feedback_bytes`. The application
+- `input`: supply `cache_seconds`, `maximum_feedback_bytes` and `working_bytes`. The application
   derives the aggregate teardown reserve from reader, API and store retirement
   allowances, with the native session allowance also reserved for the final
   source-close acknowledgement. This is graceful-close headroom; the independent

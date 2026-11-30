@@ -62,6 +62,9 @@ class Runtime:
         return json.loads(self.run(self.compose(api=api) + ['config', '--format', 'json'], capture_output=True, text=True).stdout)
 
     def up(self):
+        from capacity import check
+
+        check(self, self.config(api=True))
         command = self.compose(api=True)
         providers = self.run(command + ['ps', '--all', '--quiet', 'provider'], capture_output=True, text=True).stdout.split()
 

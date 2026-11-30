@@ -62,15 +62,29 @@ class InputAnalysis(sdk.Analysis['InputReader']):
         self.inputs = None
 
 
-@contextmanager
-def _source_access(sources: UploadFileSet):
-    """Decode SDK-verified snapshots with this operation's private parser scratch."""
+def _new_source_access(snapshots, directory):
+    """Keep parser construction shared by real reads and capacity preflight."""
     from nmr_input.access import SourceAccess
 
+    return SourceAccess(snapshots, directory)
+
+
+def source_staging_bytes():
+    """Report this installed reader's staging allowance without opening files."""
+    return _new_source_access({}, pathlib.Path('.')).max_scope_bytes
+
+
+@contextmanager
+def _source_access(sources: UploadFileSet):
+    """Decode SDK-verified snapshots with this operation's private parser scratch.
+
+    The SDK runner sets TMPDIR inside its held --scratch operation before
+    launching this process, so parser files consume that same scratch mount.
+    """
     snapshots = sources.read()
 
     with TemporaryDirectory(prefix='moldetr-input-') as directory:
-        yield SourceAccess({ref: snapshot.data for (ref, snapshot) in snapshots.items()}, pathlib.Path(directory))
+        yield _new_source_access({ref: snapshot.data for (ref, snapshot) in snapshots.items()}, pathlib.Path(directory))
 
 
 class InputReader(sdk.Contribution):

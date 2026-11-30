@@ -19,7 +19,11 @@ class RuntimeAdversarialTests(RuntimeFixture):
                     stdout = json.dumps(state) if 'inspect' in command else 'provider-id\n'
                     return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
-                with patch.object(runtime, 'run', side_effect=run):
+                with (
+                    patch.object(runtime, 'config', return_value={}),
+                    patch('capacity.check'),
+                    patch.object(runtime, 'run', side_effect=run),
+                ):
                     with self.assertRaises(RuntimeError):
                         runtime.up()
 
@@ -35,7 +39,11 @@ class RuntimeAdversarialTests(RuntimeFixture):
                         raise failure
                     return subprocess.CompletedProcess(command, 0, stdout='provider-id\n')
 
-                with patch.object(runtime, 'run', side_effect=run):
+                with (
+                    patch.object(runtime, 'config', return_value={}),
+                    patch('capacity.check'),
+                    patch.object(runtime, 'run', side_effect=run),
+                ):
                     with self.assertRaises(subprocess.CalledProcessError) as caught:
                         runtime.up()
 
@@ -44,7 +52,11 @@ class RuntimeAdversarialTests(RuntimeFixture):
     def test_up_rejects_multiple_providers_before_stopping_services(self):
         runtime = Runtime('unix:///tmp/fake-docker.sock', 'localhost')
 
-        with patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='first\nsecond\n')) as execute:
+        with (
+            patch.object(runtime, 'config', return_value={}),
+            patch('capacity.check'),
+            patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='first\nsecond\n')) as execute,
+        ):
             with self.assertRaises(ValueError):
                 runtime.up()
 
