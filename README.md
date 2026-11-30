@@ -134,9 +134,18 @@ parser permits expanded inspection scopes up to 256 MiB. The localhost TOML
 supplies bounded Upload/work allowances, a cache deadline, the provider identity
 and the selected multiplet offering. Its analysis kind must be registered in the
 API before startup; configuration alone grants neither that offering nor store
-access. Keep the local API CA at `secrets/localhost/api-ca.pem` and both private
-keys in the provider-owned credential volume. The shared API proxy must be
-running with the configured authority admitted, and the outbox must be running.
+access. Keep the local API CA at `secrets/localhost/api-ca.pem`. The local private
+keys are explicitly provisioned runtime snapshots at
+`/home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/credential.json`
+and `interpreter.key`, each mounted read-only as an individual file. Their host
+directory belongs to the operator; the files belong to the provider's mapped UID
+and retain owner-only permissions. The API issuer originals remain separate.
+`make up` neither copies keys nor rotates them. Signing-key rotation requires
+API issuance, explicit installation and provider recreation, followed by a
+signed check. An ordinary `make up` does not force that recreation. Review
+pending outbox use before retiring the old credential.
+The shared API proxy must be running with the configured authority admitted,
+and the outbox must be running.
 Store access uses that proxy too; the provider has no network interface.
 The local provider allows ten minutes for graceful shutdown across interpreter,
 input, model and API/delivery retirement. This is separate from the five-minute

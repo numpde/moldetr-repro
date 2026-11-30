@@ -44,12 +44,6 @@ services:
     - provider-lifetime:/run/provider-lifetime
     - interpreter-socket:/run/interpreter:ro
     - type: volume
-      source: credentials
-      target: /run/credentials
-      read_only: true
-      volume:
-        nocopy: true
-    - type: volume
       source: api-proxy
       target: /run/nmr-api-proxy
       read_only: true

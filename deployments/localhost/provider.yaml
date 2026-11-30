@@ -21,6 +21,19 @@ services:
     stop_grace_period: 600s
     group_add:
     - '1000'
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/interpreter.key
+      target: /run/credentials/interpreter.key
+      read_only: true
+      bind:
+        create_host_path: false
   input-worker:
     extends:
       file: compose/input.yaml
@@ -35,9 +48,6 @@ configs:
     file: secrets/localhost/api-ca.pem
 volumes:
   input-runner: {}
-  credentials:
-    external: true
-    name: moldetr-inference_credentials
   api-proxy:
     external: true
     name: nmr-api-delivery-proxy-socket
