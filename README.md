@@ -114,7 +114,8 @@ then reserves one shared prediction-batch entry. Completed model failures retain
 their original diagnostic occurrence through SDK terminal delivery. Lost or
 unverified outcomes stay unresolved.
 
-Runtime configuration and deployment remain outstanding.
+`deployments/localhost/provider.toml` supplies the local CPU configuration.
+Startup still requires the external API and shared services described below.
 
 The common API service recipe is `compose/provider.yaml`, shared with ChefNMR2.
 The localhost provider overlay extends `compose/input.yaml` for the dedicated
@@ -129,13 +130,17 @@ never receives its source scratch or checkpoints through that volume.
 The reader has a 512 MiB private scratch cap and a 2 GiB memory limit. Select
 Upload admission and parser working budgets with headroom within those limits;
 the filesystem cap does not guarantee every admitted archive fits. The current
-parser permits expanded inspection scopes up to 256 MiB. The actual cache age,
-Upload limits, API identity, offering and Upload-store route remain required
-rollout inputs. This composition has not started a provider or granted store
-access. Before starting, provide the real `deployments/localhost/provider.toml`,
-the local API CA at `secrets/localhost/api-ca.pem`, and the MolDeTr credential
-volume. The shared API proxy and outbox volumes must already exist. Store access
-also needs an explicitly admitted route; the provider has no network interface.
+parser permits expanded inspection scopes up to 256 MiB. The localhost TOML
+supplies bounded Upload/work allowances, a cache deadline, the provider identity
+and the selected multiplet offering. Its analysis kind must be registered in the
+API before startup; configuration alone grants neither that offering nor store
+access. Keep the local API CA at `secrets/localhost/api-ca.pem` and both private
+keys in the provider-owned credential volume. The shared API proxy must be
+running with the configured authority admitted, and the outbox must be running.
+Store access uses that proxy too; the provider has no network interface.
+The local provider allows ten minutes for graceful shutdown across interpreter,
+input, model and API/delivery retirement. This is separate from the five-minute
+source-cache deadline; unresolved delivery can still exceed the shutdown grace.
 
 Before stopping any service, `make up` checks the selected provider configuration
 and reader image against the rendered scratch and memory limits. Supply
@@ -163,9 +168,9 @@ sections, including:
   input dependencies. Keep the resident prediction runner outside this profile.
 - `input_execution`: SDK process-host, operation and resource settings for that
   reader. It must use the process backend.
-- `input`: supply `cache_seconds`, `maximum_feedback_bytes` and `working_bytes`. The application
-  derives the aggregate teardown reserve from reader, API and store retirement
-  allowances, with the native session allowance also reserved for the final
+- `input`: supply `cache_seconds`, `maximum_feedback_bytes` and `working_bytes`.
+  The application derives the aggregate teardown reserve from reader, API and
+  store retirement allowances, with the native session allowance reserved for the final
   source-close acknowledgement. This is graceful-close headroom; the independent
   runner owns the fixed removal deadline. The interpreter stops admission before
   the aggregate reserve begins.

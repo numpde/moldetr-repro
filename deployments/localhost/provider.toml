@@ -1,0 +1,183 @@
+# Local CPU deployment for provider:moldetr-fw-a.
+# API catalog registration and shared services must be ready before startup.
+# Interpreter endpoint and key were copied from the SECS localhost provider.
+[[interpreter.endpoints]]
+configuration_id = "localhost-primary"
+url = "https://api.openai.com/v1/chat/completions"
+model = "gpt-5.6-luna"
+reasoning_effort = "none"
+key_file = "/run/credentials/interpreter.key"
+
+# Initial local policy: 64 MiB retained + the installed 256 MiB parser scope
+# + 64 MiB work headroom = 384 MiB, within the reader's 512 MiB scratch cap.
+# Work headroom is an allowance, not a promise that every archive will expand.
+[input]
+working_bytes = 67108864
+maximum_feedback_bytes = 262144
+# Five minutes from acquisition-owner creation; reads do not renew the deadline.
+# The final runner/API/store retirement settings must leave useful work time.
+cache_seconds = 300
+
+[input.limits]
+per_source_bytes = 67108864
+total_bytes = 67108864
+requests = 20
+seconds = 60
+
+# User-selected kind; the API owner confirms registration separately.
+[offering]
+analysis_kind = "multiplets_from_1h_spectrum"
+
+[model]
+checkpoint_path = "/checkpoints/model_spin_system_ABCDEFG_exp2.pth"
+device = "cpu"
+
+[runner]
+role = "moldetr"
+socket = "/run/runner/runner.sock"
+lease_file = "/run/runner/.owner-session.lock"
+startup_seconds = 30
+retirement_seconds = 30
+
+# Match the independently owned source reader in compose/input.yaml.
+[input_runner]
+role = "moldetr"
+socket = "/run/input-runner/runner.sock"
+lease_file = "/run/input-runner/.owner-session.lock"
+startup_seconds = 30
+retirement_seconds = 30
+
+# Keep the frame and batch bounds used in the real S10 qualification.
+[batch]
+maximum_entries = 3
+collection_seconds = 0.05
+maximum_queued_input_bytes = 2097152
+maximum_entry_input_bytes = 524288
+
+[execution]
+backend = "process"
+
+[execution.host]
+input_bytes = 2097152
+result_bytes = 262144
+state_values = 1
+progress_records = 1
+initialization_seconds = 120
+retirement_seconds = 30
+
+[execution.operation_policy]
+queue_stop_request_seconds = 5
+execution_stop_request_seconds = 120
+execution_stop_grace_seconds = 10
+cleanup_overdue_flag_seconds = 30
+reject_encoded_input_over_bytes = 2097152
+reject_encoded_result_over_bytes = 262144
+
+# A shared prediction batch must never be replayed after uncertain work.
+[execution.error_policy]
+max_attempts = 1
+backoff_initial_seconds = 0.1
+backoff_max_seconds = 1
+retry_admission_codes = ["capacity", "unavailable"]
+retry_scientific_failures = false
+
+[[execution.resource_requirement]]
+kind = "cpu"
+amount = 2
+unit = "thread"
+selector = "generic"
+exclusive = false
+
+[input_execution]
+backend = "process"
+
+[input_execution.host]
+input_bytes = 2097152
+result_bytes = 262144
+state_values = 1
+progress_records = 1
+initialization_seconds = 120
+retirement_seconds = 30
+
+[input_execution.operation_policy]
+queue_stop_request_seconds = 5
+execution_stop_request_seconds = 120
+execution_stop_grace_seconds = 10
+cleanup_overdue_flag_seconds = 30
+reject_encoded_input_over_bytes = 2097152
+reject_encoded_result_over_bytes = 262144
+
+[[input_execution.resource_requirement]]
+kind = "cpu"
+amount = 1
+unit = "thread"
+selector = "generic"
+exclusive = false
+
+[api]
+origin = "https://nmr.localhost:10443"
+profile = "dev-local"
+topology = "dev-local"
+provider_ref = "provider:moldetr-fw-a"
+credential_file = "/run/credentials/credential.json"
+ca_file = "/run/config/api-ca.pem"
+exchange_seconds = 30
+retirement_seconds = 10
+
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+
+[upload_store]
+origin = "https://nmr.localhost:10443"
+ca_file = "/run/config/api-ca.pem"
+proxy_socket = "/run/nmr-api-proxy/proxy.sock"
+exchange_seconds = 30
+retirement_seconds = 10
+
+[service]
+lifetime_directory = "/run/provider-lifetime"
+maximum_preparations = 1
+allowed_job_states = ["open"]
+
+[service.limits]
+maximum_attempts = 3
+maximum_control_bytes = 524288
+maximum_pending_terminal_bytes = 524288
+maximum_input_bytes = 2097152
+
+# Follow the existing localhost Chef pacing and recovery policies.
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 1
+drain_retry_seconds = 30
+settle_seconds = 10
+
+[service.delivery_retry]
+initial_seconds = 5
+max_seconds = 30
+
+[service.observation_recovery]
+gap_seconds = 90
+backoff_max_seconds = 30
+
+[service.condition_recovery]
+window_seconds = 90
+backoff_max_seconds = 30
+
+[interpreter.policy]
+interpretation_budget_seconds = 120
+reject_combined_messages_and_tools_over_bytes = 32768
+end_model_visit_after_turns = 6
+end_model_visit_after_rejections = 3
+total_http_attempts_per_turn = 2
+connection_timeout_seconds = 10
+retain_history_up_to_bytes = 131072
+retain_history_up_to_records = 16
+
+[interpreter.transport]
+retirement_seconds = 10
+request_bytes = 65536
+response_bytes = 32768
+proxy_socket = "/run/interpreter/proxy.sock"

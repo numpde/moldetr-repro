@@ -16,6 +16,9 @@ services:
     mem_limit: 512m
     memswap_limit: 512m
     pids_limit: 64
+    # Allow serial interpreter/input retirement, model shutdown and API delivery.
+    # Unresolved delivery can outlast this grace; it does not prove settlement.
+    stop_grace_period: 600s
     group_add:
     - '1000'
   input-worker:
