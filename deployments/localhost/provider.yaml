@@ -23,14 +23,14 @@ services:
     - '1000'
     volumes:
     - type: bind
-      source: /home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/credential.json
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/moldetr-fw-a/credential.json
       target: /run/credentials/credential.json
       read_only: true
       bind:
         create_host_path: false
     - type: bind
-      source: /home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/interpreter.key
-      target: /run/credentials/interpreter.key
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/moldetr-fw-a/interpreters/provider/openai-chat-completions.d
+      target: /run/credentials/interpreters/provider/openai-chat-completions.d
       read_only: true
       bind:
         create_host_path: false

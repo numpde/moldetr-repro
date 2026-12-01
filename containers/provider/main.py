@@ -7,7 +7,6 @@ import logging
 import pathlib
 import tomllib
 
-from provider_core.interpreter_settings import InterpreterSettings
 from provider_core.execution import ConditionRecovery, ObservationRecovery
 from provider_core.provider_clients import ProviderClients
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
@@ -18,8 +17,10 @@ from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
     from .application import open_application, DISPLAY_NAME, CONSUMER_ID
+    from .interpreter import load_interpreter_settings
 else:
     from application import open_application, DISPLAY_NAME, CONSUMER_ID
+    from interpreter import load_interpreter_settings
 
 
 def new_hello_retry_policy(_api):
@@ -40,7 +41,7 @@ async def serve(*, config: pathlib.Path) -> None:
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
     generation = sha256(configuration + b"\0" + provider_description.encode() + b"\0" + offering_description.encode()).hexdigest()
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
-    interpreter_settings = InterpreterSettings.from_config(deployment["interpreter"])
+    interpreter_settings = load_interpreter_settings(deployment["interpreter"])
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(

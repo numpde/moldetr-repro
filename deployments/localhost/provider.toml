@@ -1,12 +1,8 @@
 # Local CPU deployment for provider:moldetr-fw-a.
 # API catalog registration and shared services must be ready before startup.
-# Interpreter endpoint and key were copied from the SECS localhost provider.
-[[interpreter.endpoints]]
-configuration_id = "localhost-primary"
-url = "https://api.openai.com/v1/chat/completions"
-model = "gpt-5.6-luna"
-reasoning_effort = "none"
-key_file = "/run/credentials/interpreter.key"
+# Ordered endpoints and sibling keys belong to this provider's installed store.
+[interpreter]
+directory = "/run/credentials/interpreters/provider/openai-chat-completions.d"
 
 # Initial local policy: 64 MiB retained + the installed 256 MiB parser scope
 # + 64 MiB work headroom = 384 MiB, within the reader's 512 MiB scratch cap.

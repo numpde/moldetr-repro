@@ -136,9 +136,11 @@ and the selected multiplet offering. Its analysis kind must be registered in the
 API before startup; configuration alone grants neither that offering nor store
 access. Keep the local API CA at `secrets/localhost/api-ca.pem`. The local private
 keys are explicitly provisioned runtime snapshots at
-`/home/ra/.local/share/nmr/credentials/dev-local/moldetr-fw-a/credential.json`
-and `interpreter.key`, each mounted read-only as an individual file. Their host
-directory belongs to the operator; the files belong to the provider's mapped UID
+`/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/moldetr-fw-a/credential.json`
+and `interpreters/provider/openai-chat-completions.d/`, mounted read-only.
+The directory holds ordered endpoint TOMLs and their sibling keys. Ancestor
+directories belong to the operator with mode `0700`; the mounted endpoint
+directory belongs to the operator and provider's mapped group with mode `0750`. The files belong to that UID
 and retain owner-only permissions. The API issuer originals remain separate.
 `make up` neither copies keys nor rotates them. Signing-key rotation requires
 API issuance, explicit installation and provider recreation, followed by a
