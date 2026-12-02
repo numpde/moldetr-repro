@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import build
+from work import checkout_image_lease, read_record
 
 
 class RoleLockTests(unittest.TestCase):
@@ -29,6 +31,8 @@ class RoleLockTests(unittest.TestCase):
         self.lock.write_text(json.dumps({'project-sha256': self.checksum}))
 
         self.builder = build.Build.__new__(build.Build)
+        self.builder.host = 'unix:///fixture.sock'
+        self.builder.run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout='fixture-revision\n'))
         self.builder.bake = Mock(return_value={'args': {'PYTHON_BASE': 'pinned-base'}})
         self.builder.require_image = Mock()
         self.builder.captured_tool = Mock()
@@ -58,6 +62,13 @@ class RoleLockTests(unittest.TestCase):
         self.assertEqual([call.args[2] for call in self.builder.wheelhouse_tool.call_args_list], ['acquire', 'check'])
         self.assertTrue(self.builder.wheelhouse_tool.call_args_list[0].kwargs['online'])
 
+    def test_busy_checkout_refuses_build_before_creating_a_run(self):
+        with checkout_image_lease(self.root, exclusive=False):
+            with self.assertRaises(RuntimeError):
+                self.builder.build('provider')
+        self.assertFalse((self.root / 'tmp').exists())
+        self.builder.bake.assert_not_called()
+
     def test_lock_publication_identifies_captured_producer_declaration(self):
         self.builder.prepare_lock_image = Mock(return_value='resolver-image')
 
@@ -74,3 +85,40 @@ class RoleLockTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, 'current pyproject.toml'):
             self.builder.acquire('provider')
+
+    def test_build_records_original_plan_output_under_exclusive_publication_lease(self):
+        pool = self.root / 'pool'
+        pool.mkdir()
+        (pool / 'fixture.whl').write_bytes(b'locked wheel')
+        artifact = {'source_path': '/pool/fixture.whl', 'filename': 'fixture.whl', 'sha256': build.digest(pool / 'fixture.whl')}
+        builder = self.builder
+        builder.pool, builder.docker = pool, ['docker']
+        builder.bake = Mock(return_value={'args': {'PYTHON_BASE': 'base'}, 'tags': ['provider:original']})
+
+        def wheelhouse(_image, _stage, *_arguments, **options):
+            if 'scratch' in options:
+                (options['scratch'] / 'install.txt').write_text('locked installation')
+            return json.dumps({'artifact_entries': [artifact]})
+
+        def external(command, **_options):
+            if command[0] == 'git':
+                return subprocess.CompletedProcess(command, 0, stdout='revision\n')
+            with self.assertRaises(RuntimeError):
+                with checkout_image_lease(self.root, exclusive=False):
+                    self.fail('Publication must exclude another build or deployment')
+            if 'buildx' in command:
+                captured = read_record(Path(command[command.index('-f') + 1]))
+                self.assertEqual(captured['target']['provider']['tags'], ['provider:original'])
+                metadata = Path(command[command.index('--metadata-file') + 1])
+                metadata.write_text('{"provider":{"containerimage.digest":"sha256:build-result"}}')
+                builder.bake.return_value = {'tags': ['provider:changed-after-admission']}
+                return subprocess.CompletedProcess(command, 0)
+            self.assertEqual(command, ['docker', 'image', 'inspect', 'sha256:build-result'])
+            return subprocess.CompletedProcess(command, 0, stdout='[{"Id":"sha256:build-result"}]')
+
+        builder.wheelhouse_tool = Mock(side_effect=wheelhouse)
+        builder.run = Mock(side_effect=external)
+        builder.build('provider')
+        builder.bake.assert_called_once_with('provider')
+        (run,) = list((self.root / 'tmp').glob('*_build'))
+        self.assertEqual(read_record(run / 'images.json')['images'], [{'tag': 'provider:original', 'id': 'sha256:build-result'}])

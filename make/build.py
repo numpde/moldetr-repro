@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from work import checkout_image_lease, temporary_run_directory
+from work import checkout_image_lease, temporary_run_directory, retained_run, write_record, read_record, run_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -260,7 +260,7 @@ class Build:
         log.info('Saved complete dependency lock: %s', directory / 'pylock.toml')
 
     @contextmanager
-    def selected(self, profile, acquire=False):
+    def selected(self, profile, stage, acquire=False):
         """Capture one complete role lock, optionally acquire it, then verify it offline."""
         directory = ROOT / 'builds' / profile
         lock = directory / 'pylock.toml'
@@ -268,54 +268,53 @@ class Build:
         if not lock.is_file():
             raise FileNotFoundError(f'Cannot use {profile=}: complete wheel {lock=!s} is missing; prepare the declared prerequisites and run make lock')
 
-        with temporary_run_directory(ROOT, 'build') as stage:
-            shutil.copyfile(directory / 'pyproject.toml', stage / 'pyproject.toml')
-            shutil.copyfile(lock, stage / 'pylock.toml')
-            selected = json.loads((stage / 'pylock.toml').read_text())
+        shutil.copyfile(directory / 'pyproject.toml', stage / 'pyproject.toml')
+        shutil.copyfile(lock, stage / 'pylock.toml')
+        selected = json.loads((stage / 'pylock.toml').read_text())
 
-            if selected.get('project-sha256') != digest(stage / 'pyproject.toml'):
-                raise ValueError(f'Cannot use {profile=}: {lock=!s} was not resolved from the current pyproject.toml; run make lock for this profile')
+        if selected.get('project-sha256') != digest(stage / 'pyproject.toml'):
+            raise ValueError(f'Cannot use {profile=}: {lock=!s} was not resolved from the current pyproject.toml; run make lock for this profile')
 
-            target = self.bake(profile)
-            base = target['args']['PYTHON_BASE']
+        target = self.bake(profile)
+        base = target['args']['PYTHON_BASE']
 
-            self.require_image(base)
-            self.captured_tool(stage)
+        self.require_image(base)
+        self.captured_tool(stage)
 
-            if acquire:
-                log.info('Acquiring complete locked %s wheel selection', profile)
+        if acquire:
+            log.info('Acquiring complete locked %s wheel selection', profile)
 
-                self.wheelhouse_tool(
-                    base,
-                    stage,
-                    'acquire',  # Follow the complete locked selection without resolution.
-                    '--lock',  # Read the single captured role lock.
-                    '/stage/pylock.toml',  # Keep input identity stable through acquisition.
-                    '--pool',  # Publish verified wheels to the selected shared pool.
-                    '/pool',  # Preserve existing conflicting bytes instead of replacing them.
-                    online=True,
-                )
-
-            log.info('Checking complete %s wheel selection offline', profile)
-
-            checked = json.loads(
-                self.wheelhouse_tool(
-                    base,
-                    stage,
-                    'check',  # Verify every locked wheel for the actual target interpreter.
-                    '--lock',  # Read the same captured role lock used for acquisition.
-                    '/stage/pylock.toml',  # Never select a post-resolution package subset.
-                    '--pool',  # Resolve only the selected cached wheel bytes.
-                    '/pool',  # Keep the warm pool read-only.
-                )
+            self.wheelhouse_tool(
+                base,
+                stage,
+                'acquire',  # Follow the complete locked selection without resolution.
+                '--lock',  # Read the single captured role lock.
+                '/stage/pylock.toml',  # Keep input identity stable through acquisition.
+                '--pool',  # Publish verified wheels to the selected shared pool.
+                '/pool',  # Preserve existing conflicting bytes instead of replacing them.
+                online=True,
             )
 
-            yield (stage, base, checked['artifact_entries'])
+        log.info('Checking complete %s wheel selection offline', profile)
+
+        checked = json.loads(
+            self.wheelhouse_tool(
+                base,
+                stage,
+                'check',  # Verify every locked wheel for the actual target interpreter.
+                '--lock',  # Read the same captured role lock used for acquisition.
+                '/stage/pylock.toml',  # Never select a post-resolution package subset.
+                '--pool',  # Resolve only the selected cached wheel bytes.
+                '/pool',  # Keep the warm pool read-only.
+            )
+        )
+
+        yield (stage, target, checked['artifact_entries'])
 
     def acquire(self, profile):
         """Acquire the exact complete role selection without dependency resolution."""
 
-        with self.selected(profile, acquire=True):
+        with temporary_run_directory(ROOT, 'acquire') as stage, self.selected(profile, stage, acquire=True):
             pass
 
         log.info('Dependencies ready for %s', profile)
@@ -323,7 +322,19 @@ class Build:
     def build(self, profile):
         """Build offline from the complete checked wheel selection and its hashed projection."""
 
-        with checkout_image_lease(ROOT, exclusive=False), self.selected(profile) as (stage, base, artifacts):
+        revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': []}
+        with checkout_image_lease(ROOT, exclusive=True), retained_run(ROOT, 'build', request, 'images.json') as run, self.selected(profile, run / 'inputs') as (stage, plan, artifacts):
+            base = plan['args']['PYTHON_BASE']
+            bake_file = stage / 'bake.json'
+            write_record(bake_file, {'target': {profile: plan}})
+            with run_lock(ROOT):
+                write_record(stage / 'request.json', read_record(stage / 'request.json') | {
+                    'project_sha256': digest(stage / 'pyproject.toml'),
+                    'lock_sha256': digest(stage / 'pylock.toml'),
+                    'bake_sha256': digest(bake_file),
+                    'wheels': [{'filename': item['filename'], 'sha256': item['sha256']} for item in artifacts],
+                })
             wheels = stage / 'wheels'
 
             wheels.mkdir()
@@ -384,24 +395,32 @@ class Build:
 
             log.info('Building %s offline', profile)
 
-            self.run(
-                self.docker + [
-                    'buildx',  # Build using the selected local engine's builder.
-                    'bake',  # Preserve the repository's image composition owner.
-                    '-f',  # Read the repository's declared image build graph.
-                    'compose/images.yaml',  # Keep runtime source contexts unchanged.
-                    profile,  # Build one complete installation role.
-                    '--allow',  # Grant read access to the selected wheel context.
-                    'fs.read=' + str(wheels),  # Export only this role's complete selected wheel set.
-                    '--allow',  # Grant read access to this operation's installation output.
-                    'fs.read=' + str(scratch),  # Keep disposable installation input outside the pool.
-                    '--set',  # Supply the verified wheel pool as a named build context.
-                    profile + '.contexts.wheels=' + str(wheels),  # Let pip reverify captured bytes at use.
-                    '--set',  # Supply the atomically rendered hashed installation input.
-                    profile + '.contexts.installation=' + str(scratch),  # Exclude host paths from pip input.
-                    '--load',  # Publish a local image only after the build succeeds.
-                ]
-            )
+            with (run / 'logs/build.log').open('x') as build_log:
+                os.fchmod(build_log.fileno(), 0o600)
+                self.run(
+                    self.docker + [
+                        'buildx',  # Build using the selected local engine's builder.
+                        'bake',  # Preserve the repository's image composition owner.
+                        '-f',  # Read the repository's declared image build graph.
+                        str(bake_file),  # Build the exact admitted plan, including its original tags.
+                        profile,  # Build one complete installation role.
+                        '--allow',  # Grant read access to the selected wheel context.
+                        'fs.read=' + str(wheels),  # Export only this role's complete selected wheel set.
+                        '--allow',  # Grant read access to this operation's installation output.
+                        'fs.read=' + str(scratch),  # Keep disposable installation input outside the pool.
+                        '--set',  # Supply the verified wheel pool as a named build context.
+                        profile + '.contexts.wheels=' + str(wheels),  # Let pip reverify captured bytes at use.
+                        '--set',  # Supply the atomically rendered hashed installation input.
+                        profile + '.contexts.installation=' + str(scratch),  # Exclude host paths from pip input.
+                        '--load',  # Publish a local image only after the build succeeds.
+                        '--metadata-file', str(scratch / 'build-result.json'),
+                    ],
+                    stdout=build_log, stderr=subprocess.STDOUT,
+                )
+            tags = plan['tags']
+            identity = read_record(scratch / 'build-result.json')[profile]['containerimage.digest']
+            image = json.loads(self.run(self.docker + ['image', 'inspect', identity], capture_output=True, text=True).stdout)[0]
+            write_record(run / 'images.json', {'images': [{'tag': tag, 'id': image['Id']} for tag in tags]})
 
         log.info('Build complete: %s', profile)
 

@@ -1,16 +1,215 @@
-"""Coordinate checkout image use and own disposable build/resolver scratch."""
+"""Own dated operation records, output suggestions, retention and checkout leases."""
 
 from contextlib import contextmanager
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
+from datetime import UTC, datetime, timedelta
+
+
+@contextmanager
+def run_lock(root):
+    parent = root / 'tmp'
+    parent.mkdir(mode=0o755, exist_ok=True)
+    descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        metadata = os.fstat(descriptor)
+        if metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+            raise ValueError(f'Cannot coordinate runs in {parent}: only the operator may replace its run directories')
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield parent
+    finally:
+        os.close(descriptor)
+
+
+def write_record(path, value):
+    temporary = path.with_suffix(path.suffix + '.pending')
+    with temporary.open('x') as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        json.dump(value, stream, sort_keys=True)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
+
+
+def read_record(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor) as stream:
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_size > 65536:
+            raise ValueError(f'Cannot read run record {path}: it must be a bounded operator-owned regular file')
+        return json.load(stream)
+
+
+@contextmanager
+def retained_run(root, operation, request, output):
+    """Publish only after the owning command returns with its real output."""
+    with run_lock(root) as parent:
+        name = datetime.now(UTC).strftime('%Y%m%d-%H%M%S-%f_') + operation
+        directory = parent / (name + '.in-progress')
+        directory.mkdir(mode=0o755)
+        (directory / 'inputs').mkdir(mode=0o755)
+        (directory / 'logs').mkdir(mode=0o700)
+        write_record(directory / 'inputs/request.json', request | {'operation': operation, 'output': output})
+    # Exceptions retain the unfinished directory: a client error alone cannot
+    # establish whether the engine has finished consuming these inputs.
+    yield directory
+    with run_lock(root):
+        facts = read_record(directory / output)
+        write_record(directory / output, facts | {'outcome': 'success', 'completed_at': datetime.now(UTC).isoformat()})
+        target = parent / name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f'Cannot publish run {name}: its completed directory already exists')
+        directory.rename(target)
+    clean_runs(root)
+
+
+def run_snapshot(parent):
+    """Admit the owned run family before deriving selection or deletion rights."""
+    entries = {}
+    latest = {}
+    protected = set()
+    pattern = r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?'
+    for directory in sorted(parent.iterdir()):
+        if re.fullmatch(pattern, directory.name) is None:
+            continue  # Older layouts are outside this owner's deletion authority.
+        metadata = directory.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+            raise ValueError(f'Cannot inspect run {directory}: it must be a real operator-owned directory')
+        for child in ('inputs', 'logs'):
+            metadata = (directory / child).lstat()
+            if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+                raise ValueError(f'Cannot inspect run {directory}: {child} must be a real operator-owned directory')
+        request = read_record(directory / 'inputs/request.json')
+        output = request['output']
+        if Path(output).name != output or not output.endswith('.json'):
+            raise ValueError(f'Cannot inspect run {directory}: its output must name a local JSON file')
+        dependencies = request['dependencies']
+        if type(dependencies) is not list or any(type(name) is not str for name in dependencies):
+            raise ValueError(f'Cannot inspect run {directory}: dependency references must be directory names')
+        completed = None
+        facts = None
+        if directory.name.endswith('.in-progress'):
+            protected.add(directory.name)
+        else:
+            facts = read_record(directory / output)
+            completed = datetime.fromisoformat(facts['completed_at'])
+            if completed.utcoffset() != timedelta(0):
+                raise ValueError(f'Cannot inspect run {directory}: completion time must be UTC')
+            expected = 'failure' if directory.name.endswith('.failed') else 'success'
+            if facts['outcome'] != expected:
+                raise ValueError(f'Cannot inspect run {directory}: directory state contradicts its output')
+            if expected == 'success':
+                scope = (request['operation'], request['engine'], request['profile'])
+                candidate = (completed, directory.name)
+                if scope not in latest or candidate > latest[scope]:
+                    latest[scope] = candidate
+        entries[directory.name] = (directory, request, facts, completed)
+    protected.update(name for _completed, name in latest.values())
+    pending = list(protected)
+    while pending:
+        name = pending.pop()
+        for dependency in entries[name][1]['dependencies']:
+            if dependency not in entries:
+                raise ValueError(f'Cannot clean runs: {name} requires missing run {dependency}')
+            if dependency not in protected:
+                protected.add(dependency)
+                pending.append(dependency)
+    return entries, protected
+
+
+def recent_profiles(root):
+    with run_lock(root) as parent:
+        entries, _protected = run_snapshot(parent)
+        profiles = []
+        successes = [entry for entry in entries.values() if entry[2] is not None and entry[2]['outcome'] == 'success' and entry[1]['operation'] == 'build']
+        for _directory, request, _facts, _completed in sorted(successes, key=lambda entry: (entry[3], entry[0].name), reverse=True):
+            if request['profile'] not in profiles:
+                profiles.append(request['profile'])
+        return profiles
+
+
+def clean_runs(root, *, now=None):
+    """Bound completed payloads; preserve current, unfinished and required runs."""
+    now = datetime.now(UTC) if now is None else now
+    if now.utcoffset() != timedelta(0):
+        raise ValueError('Cannot clean runs: retention requires an explicit UTC time')
+    with run_lock(root) as parent:
+        entries, protected = run_snapshot(parent)
+        for directory, _request, _facts, completed in entries.values():
+            if completed is not None and completed > now:
+                raise ValueError(f'Cannot clean run {directory}: its completion time is in the future')
+        for name, (directory, _request, _facts, completed) in entries.items():
+            if name in protected:
+                continue
+            age = now - completed
+            if age >= timedelta(days=30):
+                shutil.rmtree(directory)
+            elif age >= timedelta(days=7):
+                for path in (directory / 'inputs').iterdir():
+                    if path.name != 'request.json':
+                        if path.is_dir() and not path.is_symlink():
+                            shutil.rmtree(path)
+                        else:
+                            path.unlink()
+
+
+def timer_units(root):
+    """Bind the daily filesystem owner to this exact checkout, without an engine."""
+    identity = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:20]
+    stem = 'provider-tmp-' + identity
+
+    def quoted(value):
+        if any(ord(character) < 32 for character in value):
+            raise ValueError('Cannot schedule cleanup: unit arguments must not contain control characters')
+        return '"' + value.replace('%', '%%').replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$') + '"'
+
+    command = quoted(sys.executable) + ' -B ' + quoted(str(root / 'make/work.py')) + ' clean'
+    service = '[Unit]\nDescription=Clean completed provider runs\n[Service]\nType=oneshot\nExecStart=' + command + '\n'
+    timer = '[Unit]\nDescription=Daily provider run cleanup\n[Timer]\nOnCalendar=daily\nPersistent=true\nUnit=' + stem + '.service\n[Install]\nWantedBy=timers.target\n'
+    return {stem + '.service': service, stem + '.timer': timer}
+
+
+def install_timer(root):
+    directory = Path.home()
+    for name in ('.config', 'systemd', 'user'):
+        directory /= name
+        directory.mkdir(mode=0o700, exist_ok=True)
+        metadata = directory.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+            raise ValueError(f'Cannot install cleanup timer: {directory} must be a real operator-owned directory')
+    units = timer_units(root)
+    for name, content in units.items():
+        path = directory / name
+        if path.exists() or path.is_symlink():
+            metadata = path.lstat()
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022 or path.read_text() != content:
+                raise FileExistsError(f'Cannot install cleanup timer: {path} is not an operator-controlled copy of the reviewed unit')
+    for name, content in units.items():
+        path = directory / name
+        if not path.exists():
+            with path.open('x') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(content)
+    subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+    subprocess.run(['systemctl', '--user', 'enable', '--now', next(name for name in units if name.endswith('.timer'))], check=True)
 
 
 @contextmanager
 def temporary_run_directory(root: Path, kind: str):
     """Remove this run's scratch on normal exit or exception."""
-    parent = root / 'tmp' / kind
+    parent = root / 'tmp'
+    parent.mkdir(mode=0o755, exist_ok=True)
+    parent /= kind
     parent.mkdir(parents=True, exist_ok=True)
 
     with TemporaryDirectory(prefix='run-', dir=parent) as name:
@@ -32,3 +231,19 @@ def checkout_image_lease(root: Path, *, exclusive: bool):
         yield
     finally:
         os.close(descriptor)
+
+
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('profiles', 'clean', 'timer-install'))
+    action = parser.parse_args().action
+    root = Path(__file__).resolve().parents[1]
+    if action == 'profiles':
+        for profile in recent_profiles(root):
+            print(profile)
+    elif action == 'clean':
+        clean_runs(root)
+    else:
+        install_timer(root)

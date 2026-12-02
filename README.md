@@ -64,7 +64,8 @@ and the corresponding `pylock.toml` files.
 
 SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
 file contracts. The maintained build and test targets below reproduce the
-selected source; runtime qualification of this port remains deferred.
+selected source; local CPU results are recorded below. ProArt runtime
+qualification remains open.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
 without downloading wheel payloads. CUDA release adoption remains deferred; its
@@ -74,6 +75,17 @@ declaration and lock retain their earlier candidate inputs.
 make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
 make test/unit DOCKER_CONTEXT=<context>
 ```
+
+Image builds retain UTC date-first directories under `tmp/`, with captured
+inputs, the admitted Bake plan, logs and an `images.json` result. Success records
+the exact loaded Buildx output. Unresolved runs keep their inputs. For these
+dated runs, cleanup protects the latest successful output for each engine/profile,
+unfinished work and declared dependencies. Other completed inputs expire after
+seven days; complete unprotected run directories expire after thirty days.
+Run `make tmp/clean` for cleanup, and `make tmp/timer/install` once to install
+this checkout's daily user timer. Older layouts remain outside this cleanup's
+authority until migrated. Completed build recency orders the profile menu;
+the configured profile list remains authoritative.
 
 `make test/model DOCKER_CONTEXT=<context>` qualifies the built CPU worker with
 the retained checkpoint prepared by `make weights/download` and
@@ -171,8 +183,8 @@ The local provider allows ten minutes for graceful shutdown across interpreter,
 input, model and API/delivery retirement. This is separate from the five-minute
 source-cache deadline; unresolved delivery can still exceed the shutdown grace.
 
-`make up` and `make down` hold the checkout image lease exclusively; the
-maintained builder holds it shared. Existing containers must match this checkout
+Image builds, `make up` and `make down` hold an exclusive lease on this checkout.
+Existing containers must match this checkout
 and project. Up also admits the exact selected provider image's mounted API key,
 ordered interpreter keys and static SDK settings before signalling the incumbent.
 This does not enter application resources or load models. On 2026-12-02, the

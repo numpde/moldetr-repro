@@ -26,6 +26,14 @@ unexport DOCKER_CONTEXT PROXY_URL WHEELHOUSE PROFILE DEPLOYMENT ASSUME_GPU
 help: ## List workflows; inputs may prompt on a terminal and environment values never select them.
 	@awk -F ':.*## ' '/^[a-z][a-z0-9_./-]*:.*## / { printf "  make %-28s %s\n", $$1, $$2 }' $(foreach path,$(MAKEFILE_LIST),"$(path)")
 
+.PHONY: tmp/clean
+tmp/clean: ## Remove expired unprotected completed runs; preserve unfinished runs and their dependencies.
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" clean
+
+.PHONY: tmp/timer/install
+tmp/timer/install: ## Install this checkout's daily user cleanup timer.
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" timer-install
+
 .PHONY: upstream/init
 upstream/init: ## Initialize the pinned upstream submodule with a shallow checkout; may use the network.
 	git -C "$(REPOSITORY_ROOT)" submodule sync -- model/upstream
