@@ -121,15 +121,37 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(5):
             while not socket.exists():
                 self.assertIsNone(self.runner.poll())
-                await asyncio.sleep(.01)
+                await asyncio.sleep(0.01)
 
         identity = lease.stat()
-        session = RunnerSession(socket, role='moldetr-unit', expected_lock_identity=(identity.st_dev, identity.st_ino), startup_seconds=5, retirement_seconds=3)
-        self.host = ProcessExecutionHost(session=session, input_bytes=1048576, result_bytes=1048576, state_values=1, progress_records=1, initialization_seconds=5, retirement_seconds=.2)
+
+        session = RunnerSession(
+            socket,
+            role='moldetr-unit',
+            expected_lock_identity=(identity.st_dev, identity.st_ino),
+            startup_seconds=5,
+            retirement_seconds=3,
+        )
+
+        self.host = ProcessExecutionHost(
+            session=session,
+            input_bytes=1048576,
+            result_bytes=1048576,
+            state_values=1,
+            progress_records=1,
+            initialization_seconds=5,
+            retirement_seconds=0.2,
+        )
 
         self.addAsyncCleanup(self.retire_host)
         await self.host.__aenter__()
-        self.contribution = await self.host.start(contribution_type=InputReader, constructor='binding:construct_input', startup={}, requirements=frozenset())
+
+        self.contribution = await self.host.start(
+            contribution_type=InputReader,
+            constructor='binding:construct_input',
+            startup={},
+            requirements=frozenset()
+        )
 
         self.uploads = AcquiredSources()
 
@@ -179,7 +201,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         inventory_result = await self.inspect_source()
         (representation,) = inventory_result.representations
 
-        return InputSelection(representation.id, 'as_stored', 3., 0., 400., 'linear', 0)
+        return InputSelection(representation.id, 'as_stored', 3.0, 0.0, 400.0, 'linear', 0)
 
     async def prepare_input(self, selection, evidence=None):
         return await self.inputs.prepare_input(

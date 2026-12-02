@@ -13,6 +13,7 @@ from provider_core.execution import ConditionRecovery, ObservationRecovery, requ
 from provider_core.delivery_worker import require_delivery_retry_settings
 from provider_core.tools import require_positive_number
 from provider_core.type_requirements import require_type
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.provider_clients import ProviderClients
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
@@ -22,10 +23,8 @@ from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
     from .application import open_application, DISPLAY_NAME, CONSUMER_ID
-    from .interpreter import load_interpreter_settings
 else:
     from application import open_application, DISPLAY_NAME, CONSUMER_ID
-    from interpreter import load_interpreter_settings
 
 
 def new_hello_retry_policy(api, *, retry_seconds):
@@ -50,7 +49,12 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     ).hexdigest()
 
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
-    interpreter_settings = load_interpreter_settings(deployment["interpreter"])
+    interpreter_configuration = deployment["interpreter"]
+    interpreter_settings = InterpreterSettings.from_config({
+        "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
+        "policy": interpreter_configuration["policy"],
+        "transport": interpreter_configuration["transport"],
+    })
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(

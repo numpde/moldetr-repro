@@ -62,6 +62,11 @@ The CPU worker and provider pin published `nmr-input`, `provider-core` and
 Their exact versions are recorded in `builds/{provider,worker-cpu}/pyproject.toml`
 and the corresponding `pylock.toml` files.
 
+The CPU worker image also runs the provider/native integration and model tests.
+It retains the SDK's `api` extra for those tests, which exercise upload handling
+and the real native reader together. The deployed worker retains its existing
+network and credential restrictions.
+
 SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
 file contracts. The maintained build and test targets below reproduce the
 selected source; local CPU results are recorded below. ProArt runtime
