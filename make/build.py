@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from work import checkout_image_lease, retained_run, write_record, read_record, run_lock
+from make.bootstrap.acquisition.tools.work import checkout_image_lease, retained_run, write_record, read_record, run_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class Build:
     def operation(self, operation, profile):
         """Retain mounted inputs on interruption; only a completed owner publishes."""
         revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': []}
+        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': [], 'wheelhouse': str(self.pool)}
         with retained_run(ROOT, operation, request, 'result.json') as run:
             log.info('%s run: %s', operation, run)
             previous = getattr(self, 'operation_stderr', None)
@@ -353,7 +353,7 @@ class Build:
         """Build offline from the complete checked wheel selection and its hashed projection."""
 
         revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': []}
+        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': [], 'wheelhouse': str(self.pool)}
         with checkout_image_lease(ROOT, exclusive=True), retained_run(ROOT, 'build', request, 'images.json') as run, self.selected(profile, run / 'inputs') as (stage, plan, artifacts):
             base = plan['args']['PYTHON_BASE']
             bake_file = stage / 'bake.json'

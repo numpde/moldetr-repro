@@ -250,3 +250,7 @@ a persistent Docker volume alone does not establish that guarantee. No deployed
 cache-lifetime guarantee is claimed here.
 After reader-runner death, replace its container before resuming work; do not
 restart just the runner process inside its existing temporary filesystem.
+
+Host operation records, output suggestions and cleanup use the verified archive
+selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
+daily cleanup timer invokes that archived owner; runtime SDK locks are separate.

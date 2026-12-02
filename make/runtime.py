@@ -12,7 +12,7 @@ import subprocess
 import sys
 import uuid
 
-from work import checkout_image_lease
+from make.bootstrap.acquisition.tools.work import checkout_image_lease
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ class Runtime:
             self._up()
 
     def _up(self):
-        from capacity import check
+        from make.capacity import check
 
         plan = self.config(api=True)
         check(self, plan)
@@ -171,7 +171,7 @@ class Runtime:
         log.info('Manual run complete')
 
     def test_model(self):
-        import model_test
+        from make import model_test
 
         model_test.check(self, root=ROOT)
 

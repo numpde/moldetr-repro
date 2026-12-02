@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import weights
-from work import read_record
+from make import weights
+from make.bootstrap.acquisition.tools.work import read_record
 
 
 class WeightRunTests(unittest.TestCase):

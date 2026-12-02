@@ -4,9 +4,9 @@ import json
 import subprocess
 from unittest.mock import patch
 
-from capacity import MAXIMUM_CONFIGURATION_BYTES
+from make.capacity import MAXIMUM_CONFIGURATION_BYTES
 from operator_fixtures import RuntimeFixture
-from runtime import Runtime
+from make.runtime import Runtime
 
 
 class CapacityPreflightTests(RuntimeFixture):

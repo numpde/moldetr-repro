@@ -5,7 +5,7 @@ import subprocess
 from unittest.mock import patch
 
 from operator_fixtures import RuntimeFixture
-from runtime import Runtime
+from make.runtime import Runtime
 
 
 class RuntimeAdversarialTests(RuntimeFixture):
@@ -27,7 +27,7 @@ class RuntimeAdversarialTests(RuntimeFixture):
 
                 with (
                     patch.object(runtime, 'config', return_value=self.plan),
-                    patch('capacity.check'),
+                    patch('make.capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
                     with self.assertRaises(RuntimeError):
@@ -48,7 +48,7 @@ class RuntimeAdversarialTests(RuntimeFixture):
 
                 with (
                     patch.object(runtime, 'config', return_value=self.plan),
-                    patch('capacity.check'),
+                    patch('make.capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
                     with self.assertRaises(subprocess.CalledProcessError) as caught:
@@ -61,7 +61,7 @@ class RuntimeAdversarialTests(RuntimeFixture):
 
         with (
             patch.object(runtime, 'config', return_value=self.plan),
-            patch('capacity.check'),
+            patch('make.capacity.check'),
             patch.object(runtime, 'run', side_effect=[subprocess.CompletedProcess([], 0, stdout='first\nsecond\n'), subprocess.CompletedProcess([], 0, stdout=json.dumps([self.container('first'), self.container('second')]))]) as execute,
         ):
             with self.assertRaises(ValueError):

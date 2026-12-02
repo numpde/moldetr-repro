@@ -5,7 +5,7 @@ import subprocess
 from unittest.mock import patch
 
 from operator_fixtures import RuntimeFixture
-from runtime import Runtime
+from make.runtime import Runtime
 
 
 class RuntimeNormativeTests(RuntimeFixture):
@@ -14,7 +14,7 @@ class RuntimeNormativeTests(RuntimeFixture):
 
         with (
             patch.object(runtime, 'config', return_value=self.plan),
-            patch('capacity.check'),
+            patch('make.capacity.check'),
             patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as execute,
         ):
             runtime.up()
@@ -61,7 +61,7 @@ class RuntimeNormativeTests(RuntimeFixture):
 
                 with (
                     patch.object(runtime, 'config', return_value=self.plan),
-                    patch('capacity.check'),
+                    patch('make.capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
                     runtime.up()

@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import hashlib
 
-from work import retained_run, write_record
+from make.bootstrap.acquisition.tools.work import retained_run, write_record
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)

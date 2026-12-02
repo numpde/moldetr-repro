@@ -8,23 +8,24 @@ from operator_fixtures import OperatorFixture, ROOT
 
 
 class MakefileNormativeTests(OperatorFixture):
-    def test_prompt_history_recalls_literal_values_and_accepts_new_ones(self):
+    def test_prompt_suggests_successful_output_caches_and_preserves_literal_inputs(self):
+        from make.bootstrap.acquisition.tools.work import allocate_run, complete_run, recent_wheelhouses
+
         literal = '/cache with spaces/$(touch UNEXPECTED)'
-
-        for value in ('/cache/old', literal, '/cache/third', '/cache/fourth', '/cache/fifth', '/cache/sixth'):
-            result = self.run_choose('WHEELHOUSE', value)
-
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-        result = self.run_choose('WHEELHOUSE', '5')
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('5) ' + literal, result.stdout)
-        self.assertEqual((self.directory / 'selected').read_text(), literal + '\n')
-        history = self.directory / 'repo/tmp/inputs/WHEELHOUSE'
-
-        self.assertEqual(history.read_text().splitlines(), [literal, '/cache/sixth', '/cache/fifth', '/cache/fourth', '/cache/third'])
-        self.assertEqual(history.stat().st_mode & 0o777, 0o600)
+        root = self.directory / 'repo'
+        root.mkdir()
+        for value in ('/cache/old', literal):
+            run = allocate_run(root, 'acquire', {'profile': 'provider', 'engine': 'unix:///fixture.sock',
+                               'revision': 'a' * 40, 'dependencies': [], 'wheelhouse': value}, 'result.json')
+            complete_run(root, run, {'artifact_entries': []}, 'success')
+        result = self.run_choose('WHEELHOUSE', '1')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('1) ' + literal, result.stdout)
+        self.assertEqual(literal + '\n', (self.directory / 'selected').read_text())
+        selected = self.run_choose('WHEELHOUSE', '/cache/new')
+        self.assertEqual(0, selected.returncode, selected.stdout + selected.stderr)
+        self.assertEqual([literal, '/cache/old'], recent_wheelhouses(root))
+        self.assertFalse((root / 'tmp/inputs').exists())
         self.assertFalse((self.directory / 'UNEXPECTED').exists())
 
     def test_image_pull_uses_native_compose_without_building(self):
@@ -104,7 +105,7 @@ class MakefileNormativeTests(OperatorFixture):
             ]
         )
 
-        self.assertEqual(self.python_arguments()[2:5], ['check', '--host', 'unix:///tmp/fake-docker.sock'])
+        self.assertEqual(self.python_arguments()[3:6], ['check', '--host', 'unix:///tmp/fake-docker.sock'])
 
     def test_model_suite_needs_only_an_explicit_engine_and_no_deployment(self):
         result = self.run_make('test/model', 'DOCKER_CONTEXT=science', cwd='/tmp')
@@ -113,7 +114,7 @@ class MakefileNormativeTests(OperatorFixture):
         self.assertEqual(self.calls(), [
             ['context', 'inspect', 'science', '--format', '{{.Endpoints.docker.Host}}'],
         ])
-        self.assertEqual(self.python_arguments()[2:], ['test/model', '--host', 'unix:///tmp/fake-docker.sock'])
+        self.assertEqual(self.python_arguments()[3:], ['test/model', '--host', 'unix:///tmp/fake-docker.sock'])
 
     def test_help_and_dry_run_need_no_selection_or_engine(self):
         help_result = self.run_make('help', cwd='/tmp')
@@ -152,9 +153,9 @@ class MakefileNormativeTests(OperatorFixture):
         self.assertEqual(self.docker_environment_log.read_text().strip(), 'unset|unset|unset|unset|' + os.environ['IMAGE_NAMESPACE'])
         arguments = self.python_arguments()
 
-        self.assertEqual(arguments[1], str(ROOT / 'make/runtime.py'))
-        self.assertEqual(arguments[2:5], ['check', '--host', 'unix:///tmp/fake-docker.sock'])
-        self.assertEqual(arguments[5:7], ['--category', 'all'])
+        self.assertEqual(arguments[1:3], ['-m', 'make.runtime'])
+        self.assertEqual(arguments[3:6], ['check', '--host', 'unix:///tmp/fake-docker.sock'])
+        self.assertEqual(arguments[6:8], ['--category', 'all'])
 
     def test_weights_selects_acquisition_route_and_keeps_preparation_offline(self):
         result = self.run_make('weights/download', 'PROXY_URL=none', 'DOCKER_CONTEXT=local')
@@ -172,7 +173,7 @@ class MakefileNormativeTests(OperatorFixture):
         self.assertIn('--env-file', compose[0])
         arguments = self.python_arguments()
 
-        self.assertEqual(arguments[1], str(ROOT / 'make/weights.py'))
+        self.assertEqual(arguments[1:3], ['-m', 'make.weights'])
         self.assertEqual(arguments[-2:], ['--proxy', 'none'])
 
         self.docker_log.unlink()
@@ -218,7 +219,7 @@ class MakefileNormativeTests(OperatorFixture):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('GPU-fixture', result.stdout)
-        self.assertEqual(self.python_arguments()[2:5], ['build', '--profile', 'worker-cuda'])
+        self.assertEqual(self.python_arguments()[3:6], ['build', '--profile', 'worker-cuda'])
 
     def test_assume_gpu_is_an_explicit_cuda_build_override(self):
         self.write_executable('nvidia-smi', '#!/bin/bash\nexit 99\n')
@@ -226,7 +227,7 @@ class MakefileNormativeTests(OperatorFixture):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('ASSUME_GPU=1: skipping', result.stderr)
-        self.assertEqual(self.python_arguments()[2:5], ['build', '--profile', 'worker-cuda'])
+        self.assertEqual(self.python_arguments()[3:6], ['build', '--profile', 'worker-cuda'])
 
     def test_cpu_build_does_not_require_or_probe_a_gpu(self):
         self.write_executable('nvidia-smi', '#!/bin/bash\nexit 99\n')
@@ -234,4 +235,4 @@ class MakefileNormativeTests(OperatorFixture):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('GPU', result.stdout + result.stderr)
-        self.assertEqual(self.python_arguments()[2:5], ['build', '--profile', 'worker-cpu'])
+        self.assertEqual(self.python_arguments()[3:6], ['build', '--profile', 'worker-cpu'])

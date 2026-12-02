@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -101,10 +102,11 @@ printf '%s\\0' "$@" > "$PYTHON_LOG"
 
     def run_choose(self, name, reply):
         # A disposable checkout keeps prompt history out of the real checkout.
-        helper = self.directory / 'repo/make/operator.sh'
+        helper = self.directory / 'repo/make/bootstrap/acquisition/tools/operator.sh'
 
         helper.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / 'make/operator.sh', helper)
+        shutil.copyfile(ROOT / 'make/bootstrap/acquisition/tools/operator.sh', helper)
+        shutil.copyfile(ROOT / 'make/bootstrap/acquisition/tools/work.py', helper.with_name('work.py'))
 
         command = shlex.join(
             [
@@ -113,11 +115,12 @@ printf '%s\\0' "$@" > "$PYTHON_LOG"
                 '-o',
                 'pipefail',
                 '-c',
-                'source "$1"; choose "$2" > "$3"',
+                'source "$1" "$4"; choose "$2" > "$3"',
                 'bash',
                 str(helper),
                 name,
                 str(self.directory / 'selected'),
+                str(self.directory / 'repo'),
             ]
         )
 
@@ -125,7 +128,7 @@ printf '%s\\0' "$@" > "$PYTHON_LOG"
             ['script', '--quiet', '--return', '--command', command, '/dev/null'],
             input=reply + '\n',
             cwd=self.directory,
-            env=self.environment(REPRO_EXPLICIT_INPUTS=''),
+            env=self.environment(REPRO_EXPLICIT_INPUTS='', PATH=str(Path(sys.executable).parent) + os.pathsep + self.environment()['PATH']),
             capture_output=True,
             text=True,
             timeout=10,
@@ -146,7 +149,7 @@ class RuntimeFixture(unittest.TestCase):
 
         self.plan = {'name': 'runtime-fixture', 'services': {'provider': {'image': 'provider:local', 'command': ['--config', '/config/provider.toml']}}}
 
-        self.enterContext(patch('runtime.ROOT', self.root))
+        self.enterContext(patch('make.runtime.ROOT', self.root))
         self.enterContext(patch.dict(os.environ, IMAGE_NAMESPACE='runtime-fixture'))
 
     def container(self, identifier='provider-id'):

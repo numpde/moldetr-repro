@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fetch_artifact import fetch, main as fetch_main
+from make.fetch_artifact import fetch, main as fetch_main
 
 
 class ProgressTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class ProgressTests(unittest.TestCase):
 import os
 from pathlib import Path
 import sys
-from build import Build
+from make.build import Build
 build = Build.__new__(Build)
 build.pool = Path('/unused')
 build.environment = os.environ.copy()
@@ -55,18 +55,18 @@ sys.stdout.write(build.wheelhouse_tool('unused-image', Path('/unused-stage'), 'c
         with tempfile.TemporaryDirectory() as directory:
             pool = Path(directory)
 
-            with patch('fetch_artifact.urlopen', return_value=io.BytesIO(payload)), self.assertLogs('fetch_artifact') as messages:
+            with patch('make.fetch_artifact.urlopen', return_value=io.BytesIO(payload)), self.assertLogs('make.fetch_artifact') as messages:
                 fetch(pool, 'https://example.invalid/tool.pyz', 'tool.pyz', checksum)
 
             self.assertIn('Downloading tool.pyz', '\n'.join(messages.output))
             self.assertIn('Downloaded and verified tool.pyz', '\n'.join(messages.output))
 
-            with patch('fetch_artifact.urlopen', side_effect=AssertionError('Cached files need no download')), self.assertLogs('fetch_artifact') as messages:
+            with patch('make.fetch_artifact.urlopen', side_effect=AssertionError('Cached files need no download')), self.assertLogs('make.fetch_artifact') as messages:
                 fetch(pool, 'https://example.invalid/tool.pyz', 'tool.pyz', checksum)
 
             self.assertIn('Verified cached tool.pyz', '\n'.join(messages.output))
 
-            with patch('fetch_artifact.urlopen', return_value=io.BytesIO(payload)), self.assertLogs('fetch_artifact') as messages:
+            with patch('make.fetch_artifact.urlopen', return_value=io.BytesIO(payload)), self.assertLogs('make.fetch_artifact') as messages:
                 with self.assertRaises(ValueError):
                     fetch(pool, 'https://example.invalid/', 'bad.pyz', '0' * 64)
 
@@ -93,7 +93,7 @@ sys.stdout.write(build.wheelhouse_tool('unused-image', Path('/unused-stage'), 'c
                 str(pool),  # Restrict artifact publication to this disposable pool.
             ]
 
-            with patch('fetch_artifact.sys.argv', arguments), patch('fetch_artifact.urlopen', return_value=io.BytesIO(payload)) as request:
+            with patch('make.fetch_artifact.sys.argv', arguments), patch('make.fetch_artifact.urlopen', return_value=io.BytesIO(payload)) as request:
                 fetch_main()
 
             request.assert_called_once_with(pin['url'], timeout=120)

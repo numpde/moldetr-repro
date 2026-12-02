@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-import build
-from work import checkout_image_lease, read_record, write_record
+from make import build
+from make.bootstrap.acquisition.tools.work import checkout_image_lease, read_record, write_record
 
 
 class RoleLockTests(unittest.TestCase):
@@ -33,6 +33,8 @@ class RoleLockTests(unittest.TestCase):
 
         self.builder = build.Build.__new__(build.Build)
         self.builder.host = 'unix:///fixture.sock'
+        self.builder.pool = self.root / 'fixture-pool'
+        self.builder.pool.mkdir()
         self.builder.run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout='fixture-revision\n'))
         self.builder.bake = Mock(return_value={'args': {'PYTHON_BASE': 'pinned-base'}})
         self.builder.require_image = Mock()
@@ -90,6 +92,7 @@ class RoleLockTests(unittest.TestCase):
         self.builder.prepare('provider')
         (run,) = (self.root / 'tmp').glob('*_prepare')
         result = read_record(run / 'result.json')
+        self.assertEqual(str(self.builder.pool), read_record(run / 'inputs/request.json')['wheelhouse'])
         self.assertEqual(result['prepared'], [{'package': 'fixture', 'sha256': 'declared-hash', 'result': {'artifacts': ['fixture.whl'], 'path': '/pool/fixture.whl', 'downloaded': []}}])
         self.assertFalse((self.root / 'tmp/prepare').exists())
 

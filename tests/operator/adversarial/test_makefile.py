@@ -8,7 +8,7 @@ from operator_fixtures import OperatorFixture, ROOT
 
 
 class MakefileAdversarialTests(OperatorFixture):
-    def test_sensitive_proxy_and_cancellation_do_not_replace_history(self):
+    def test_sensitive_proxy_and_cancellation_are_not_recorded(self):
         endpoint = 'socks5h://127.0.0.1:1080'
         result = self.run_choose('PROXY_URL', endpoint)
 
@@ -20,12 +20,12 @@ class MakefileAdversarialTests(OperatorFixture):
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((self.directory / 'selected').read_text(), sensitive + '\n')
-            self.assertEqual(history.read_text(), endpoint + '\n')
+            self.assertFalse(history.exists())
 
         result = self.run_choose('PROXY_URL', '')
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(history.read_text(), endpoint + '\n')
+        self.assertFalse(history.exists())
 
     def test_ambient_context_does_not_select_a_noninteractive_operation(self):
         result = self.run_make('check', DOCKER_CONTEXT='ambient-context')
@@ -72,9 +72,9 @@ class MakefileAdversarialTests(OperatorFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         arguments = self.python_arguments()
 
-        self.assertEqual(arguments[1], str(ROOT / 'make/build.py'))
-        self.assertEqual(arguments[2:5], ['build', '--profile', 'worker-cpu'])
-        self.assertEqual(arguments[5:7], ['--host', 'unix:///tmp/fake-docker.sock'])
+        self.assertEqual(arguments[1:3], ['-m', 'make.build'])
+        self.assertEqual(arguments[3:6], ['build', '--profile', 'worker-cpu'])
+        self.assertEqual(arguments[6:8], ['--host', 'unix:///tmp/fake-docker.sock'])
         self.assertEqual(arguments[-2:], ['--pool', pool])
         self.assertFalse((self.directory / 'SHOULD_NOT_RUN').exists())
 
