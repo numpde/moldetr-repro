@@ -63,8 +63,8 @@ Their exact versions are recorded in `builds/{provider,worker-cpu}/pyproject.tom
 and the corresponding `pylock.toml` files.
 
 SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
-file contracts. Native source-cache qualification is retained in
-`tmp/qualification/current-input/cache-owner-*.log`.
+file contracts. The maintained build and test targets below reproduce the
+selected source; runtime qualification of this port remains deferred.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
 offline installation. `make lock` refreshes a profile's complete dependency lock
 without downloading wheel payloads. CUDA release adoption remains deferred; its
