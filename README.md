@@ -189,12 +189,17 @@ Image builds, `make up` and `make down` hold an exclusive lease on this checkout
 Existing containers must match this checkout
 and project. Up also admits the exact selected provider image's mounted API key,
 ordered interpreter keys and static SDK settings before signalling the incumbent.
-This does not enter application resources or load models. On 2026-12-02, the
-localhost CPU images were built and started on fw's rootless `science` engine,
-and the API accepted the provider's signed Hello. The provider's credential
-mounts are read-only; workers receive no credentials or GPU grants. The operator,
-provider and binding suites and the isolated real CPU model/SDK checks passed.
-No live API Jobs were submitted; ProArt runtime qualification remains open.
+This does not enter application resources or load models. On 2026-12-02,
+revision `e3aacb3` was deployed to `localhost` on fw's rootless `science` engine
+with nmr-input 0.2.5 and provider-core 0.12.3. All 77 installed provider/input
+checks passed. The API accepted a fresh signed Hello at 19:36:27 UTC; the four
+containers had zero restarts at acceptance. Provider credential mounts are
+read-only; workers receive no credentials or GPU grants.
+
+Scientific package versions were unchanged. The resolver also updated filelock
+4.2.4 to 4.3.2 and MarkupSafe 3.0.3 to 3.0.4. This dependency update did not rerun
+the earlier real-model qualification. No live API Jobs were submitted; ProArt
+runtime qualification remains open.
 
 Both actions send SIGTERM to the exact provider and wait for a clean SDK exit
 without forcing it. `make down DEPLOYMENT=localhost DOCKER_CONTEXT=science` then
