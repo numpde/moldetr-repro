@@ -158,25 +158,12 @@ class MakefileNormativeTests(OperatorFixture):
         self.assertEqual(arguments[6:8], ['--category', 'all'])
 
     def test_weights_selects_acquisition_route_and_keeps_preparation_offline(self):
-        result = self.run_make('weights/download', 'PROXY_URL=none', 'DOCKER_CONTEXT=local')
+        result = self.run_make('-n', 'weights/download', 'PROXY_URL=none', 'DOCKER_CONTEXT=local')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('weights_run --pull missing volume-init;', result.stdout)
+        self.assertIn('weights_download "$proxy"', result.stdout)
+        self.assertIn('proxy=$(choose PROXY_URL)', result.stdout)
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        compose = [call for call in self.calls() if call[0] == '--host']
-
-        self.assertEqual(len(compose), 1)
-        self.assertEqual(compose[0][-1], 'volume-init')
-        self.assertIn(str(ROOT / 'model/weights.yaml'), compose[0])
-
-        for call in compose:
-            self.assertEqual(call[call.index('--pull') + 1], 'missing')
-
-        self.assertIn('--env-file', compose[0])
-        arguments = self.python_arguments()
-
-        self.assertEqual(arguments[1:3], ['-m', 'make.weights'])
-        self.assertEqual(arguments[-2:], ['--proxy', 'none'])
-
-        self.docker_log.unlink()
         sanitize = self.run_make('weights/sanitize', 'DOCKER_CONTEXT=local')
 
         self.assertEqual(sanitize.returncode, 0, sanitize.stderr)

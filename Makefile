@@ -105,7 +105,7 @@ up down config manual/config status logs manual:
 weights/download: ## Acquire and verify checkpoints; requires PROXY_URL and DOCKER_CONTEXT.
 	@$(weights_inputs); proxy=$$(choose PROXY_URL); select_docker; \
 	weights_run --pull missing volume-init; \
-	PYTHONPATH="$(REPOSITORY_ROOT)" $(HOST_PYTHON) -m make.weights --host "$$docker_host" --proxy "$$proxy"
+	weights_download "$$proxy"
 
 weights/verify: ## Verify the retained checkpoint volume offline; requires DOCKER_CONTEXT.
 weights/sanitize: ## Sanitize known checkpoint files in the retained volume; requires DOCKER_CONTEXT.

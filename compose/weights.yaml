@@ -56,7 +56,7 @@ services:
   download:
     <<: *contained
     user: "curl_user:curl_group"
-    # make/weights.py gives this application the shared acquisition relay's
+    # The shared acquisition owner gives this application the shared acquisition relay's
     # isolated namespace. Direct Compose execution has no network access.
     network_mode: none
     pids_limit: 64

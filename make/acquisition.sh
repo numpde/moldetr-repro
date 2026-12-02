@@ -4,6 +4,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 endpoint=$1 image=$2 route=$3
 shift 3
+receipt_args=()
+if [[ ${1:-} == --retired-receipt ]]; then
+    receipt_args=(--retired-receipt "$2")
+    shift 2
+fi
 mode=argv
 if [[ $1 == --compose ]]; then
     mode=compose
@@ -32,5 +37,5 @@ run_acquisition() {
     return "$status"
 }
 printf '%s\n' 'Starting acquisition session: preparing identity, network route and worker' >&2
-acquisition_scope --endpoint "$endpoint" --bootstrap-image "$image" -- run_acquisition
+acquisition_scope --endpoint "$endpoint" --bootstrap-image "$image" "${receipt_args[@]}" -- run_acquisition
 printf '%s\n' 'Acquisition session retired' >&2
