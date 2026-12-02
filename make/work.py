@@ -14,6 +14,8 @@ import sys
 from tempfile import TemporaryDirectory
 from datetime import UTC, datetime, timedelta
 
+RUN_NAME = re.compile(r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?')
+
 
 @contextmanager
 def run_lock(root):
@@ -42,7 +44,7 @@ def write_record(path, value):
 
 
 def read_record(path):
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor) as stream:
         metadata = os.fstat(stream.fileno())
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_size > 65536:
@@ -50,27 +52,81 @@ def read_record(path):
         return json.load(stream)
 
 
-@contextmanager
-def retained_run(root, operation, request, output):
-    """Publish only after the owning command returns with its real output."""
+def allocate_run(root, operation, request, output):
+    """Capture the request before effects; the existing operation owns retirement."""
+    if re.fullmatch(r'[a-z][a-z0-9-]*', operation) is None or Path(output).name != output or not output.endswith('.json'):
+        raise ValueError('Cannot begin a run: select a hyphenated operation name and a local JSON output filename')
     with run_lock(root) as parent:
         name = datetime.now(UTC).strftime('%Y%m%d-%H%M%S-%f_') + operation
+        for suffix in ('', '.in-progress', '.failed'):
+            existing = parent / (name + suffix)
+            if existing.exists() or existing.is_symlink():
+                raise FileExistsError(f'Cannot begin run {name}: that timestamp is already allocated')
         directory = parent / (name + '.in-progress')
         directory.mkdir(mode=0o755)
         (directory / 'inputs').mkdir(mode=0o755)
         (directory / 'logs').mkdir(mode=0o700)
         write_record(directory / 'inputs/request.json', request | {'operation': operation, 'output': output})
+    return directory
+
+
+def complete_run(root, directory, facts, outcome):
+    """The caller must establish terminal effects before requesting publication."""
+    if outcome not in ('success', 'failure'):
+        raise ValueError('Cannot publish a run without an established success or failure outcome')
+    with run_lock(root) as parent:
+        if directory.parent != parent or RUN_NAME.fullmatch(directory.name) is None or not directory.name.endswith('.in-progress'):
+            raise ValueError(f'Cannot publish run {directory}: select this checkout\'s unfinished run')
+        for path in (directory, directory / 'inputs'):
+            metadata = path.lstat()
+            if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+                raise ValueError(f'Cannot publish run {directory}: its directories must be operator-controlled')
+        output = read_record(directory / 'inputs/request.json')['output']
+        if Path(output).name != output or not output.endswith('.json'):
+            raise ValueError(f'Cannot publish run {directory}: its output must name a local JSON file')
+        write_record(directory / output, facts | {'outcome': outcome, 'completed_at': datetime.now(UTC).isoformat()})
+        name = directory.name.removesuffix('.in-progress') + ('.failed' if outcome == 'failure' else '')
+        target = parent / name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f'Cannot publish run {name}: its terminal directory already exists')
+        directory.rename(target)
+    clean_runs(root)
+
+
+@contextmanager
+def retained_run(root, operation, request, output):
+    """Publish only after the owning command returns with its real output."""
+    directory = allocate_run(root, operation, request, output)
     # Exceptions retain the unfinished directory: a client error alone cannot
     # establish whether the engine has finished consuming these inputs.
     yield directory
-    with run_lock(root):
-        facts = read_record(directory / output)
-        write_record(directory / output, facts | {'outcome': 'success', 'completed_at': datetime.now(UTC).isoformat()})
-        target = parent / name
-        if target.exists() or target.is_symlink():
-            raise FileExistsError(f'Cannot publish run {name}: its completed directory already exists')
-        directory.rename(target)
-    clean_runs(root)
+    complete_run(root, directory, read_record(directory / output), 'success')
+
+
+def read_image_id(receipt):
+    """Admit one exact builder IID for publication and image-retirement protection."""
+    descriptor = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, 'rb') as stream:
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_size > 80:
+            raise ValueError(f'Cannot read image ID: {receipt} must be a bounded operator-owned IID receipt')
+        raw = stream.read(81)
+    if re.fullmatch(rb'sha256:[0-9a-f]{64}\n?', raw) is None:
+        raise ValueError(f'Cannot read image ID: {receipt} must contain one image ID with at most one terminating newline')
+    return raw.removesuffix(b'\n').decode('ascii')
+
+
+def publish_images(root, directory, receipt, tags):
+    """Record the builder's IID receipt and original tags, never mutable tag lookup."""
+    request = read_record(directory / 'inputs/request.json')
+    if (request['operation'], request['output']) != ('build', 'images.json'):
+        raise ValueError('Cannot publish image run: select a build run declaring images.json')
+    if not receipt.resolve(strict=True).is_relative_to(directory / 'inputs'):
+        raise ValueError(f'Cannot publish image run: its IID receipt must belong to {directory / "inputs"}')
+    if not tags:
+        raise ValueError('Cannot publish image run without its original tags')
+    identity = read_image_id(receipt)
+    complete_run(root, directory, {'images': [{'id': identity, 'tag': tag} for tag in tags]}, 'success')
 
 
 def run_snapshot(parent):
@@ -78,9 +134,8 @@ def run_snapshot(parent):
     entries = {}
     latest = {}
     protected = set()
-    pattern = r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?'
     for directory in sorted(parent.iterdir()):
-        if re.fullmatch(pattern, directory.name) is None:
+        if RUN_NAME.fullmatch(directory.name) is None:
             continue  # Older layouts are outside this owner's deletion authority.
         metadata = directory.lstat()
         if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
@@ -136,6 +191,19 @@ def recent_profiles(root):
             if request['profile'] not in profiles:
                 profiles.append(request['profile'])
         return profiles
+
+
+def latest_output(root, operation, engine, profile):
+    """Read the newest completed output in one scope while cleanup is excluded."""
+    with run_lock(root) as parent:
+        entries, _protected = run_snapshot(parent)
+        candidates = [entry for entry in entries.values()
+                      if entry[2] is not None and entry[2]['outcome'] == 'success'
+                      and (entry[1]['operation'], entry[1]['engine'], entry[1]['profile']) == (operation, engine, profile)]
+        if not candidates:
+            raise FileNotFoundError(f'Cannot select {operation} output for {profile} on {engine}: no successful retained run exists')
+        directory, request, facts, _completed = max(candidates, key=lambda entry: (entry[3], entry[0].name))
+        return directory / request['output'], facts
 
 
 def clean_runs(root, *, now=None):
@@ -237,13 +305,47 @@ if __name__ == '__main__':
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('profiles', 'clean', 'timer-install'))
-    action = parser.parse_args().action
+    commands = parser.add_subparsers(dest='action', required=True)
+    for action in ('profiles', 'clean', 'timer-install'):
+        commands.add_parser(action)
+    begin = commands.add_parser('begin')
+    begin.add_argument('--operation', required=True)
+    begin.add_argument('--profile', required=True)
+    begin.add_argument('--engine', required=True)
+    begin.add_argument('--output', required=True)
+    begin.add_argument('--revision', required=True)
+    output = commands.add_parser('output')
+    output.add_argument('--operation', required=True)
+    output.add_argument('--engine', required=True)
+    output.add_argument('--profile', required=True)
+    publish = commands.add_parser('publish')
+    publish.add_argument('directory', type=Path)
+    publish.add_argument('--image-id-file', type=Path, required=True)
+    publish.add_argument('--tag', action='append', required=True)
+    failure = commands.add_parser('fail')
+    failure.add_argument('directory', type=Path)
+    failure.add_argument('--exit-status', type=int, required=True)
+    args = parser.parse_args()
+    action = args.action
     root = Path(__file__).resolve().parents[1]
     if action == 'profiles':
         for profile in recent_profiles(root):
             print(profile)
     elif action == 'clean':
         clean_runs(root)
-    else:
+    elif action == 'timer-install':
         install_timer(root)
+    elif action == 'begin':
+        if re.fullmatch(r'[0-9a-f]{40}', args.revision) is None:
+            raise ValueError('Cannot begin a run: revision must be the owner\'s captured 40-digit Git commit ID')
+        request = {'profile': args.profile, 'engine': args.engine, 'revision': args.revision, 'dependencies': []}
+        print(allocate_run(root, args.operation, request, args.output))
+    elif action == 'output':
+        path, _facts = latest_output(root, args.operation, args.engine, args.profile)
+        print(path)
+    elif action == 'publish':
+        publish_images(root, args.directory, args.image_id_file, args.tag)
+    else:
+        if not 1 <= args.exit_status <= 255:
+            raise ValueError('Cannot publish a failed run: exit status must be between 1 and 255')
+        complete_run(root, args.directory, {'exit_status': args.exit_status}, 'failure')
