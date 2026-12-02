@@ -260,8 +260,8 @@ Host operation records, output suggestions and cleanup use the verified archive
 selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
 
-Host archive 0.12.4 also owns checkpoint download orchestration, the captured
+The selected host archive also owns checkpoint download orchestration, the captured
 worker-grant projection and the acquisition CLI. `make weights/download` and
 dependency acquisition call those released helpers directly. The local copies
-are removed; runtime SDK wheel pins and running providers are unchanged by this
-host-only update.
+are removed. Host-source updates and runtime SDK wheel upgrades use separate
+release pins; changing the host pin does not update running providers.
