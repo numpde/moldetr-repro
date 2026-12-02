@@ -100,12 +100,14 @@ class Build:
                     [
                         (self.pool, '/pool'),
                         (ROOT / 'builds/wheelhouse-release.json', '/wheelhouse-release.json'),
-                        (ROOT / 'make/fetch_artifact.py', '/fetch_artifact.py'),
+                        (ROOT / 'make/bootstrap/acquisition/acquisition_tool/adapters/public_release.py', '/public_release.py'),
                     ],
                     [
                         '-B',  # Keep bytecode out of captured source mounts.
-                        '/fetch_artifact.py',  # Use the shared exact artifact fetch owner.
+                        '/public_release.py',  # Execute the verified shared artifact owner.
+                        '--declaration',
                         '/wheelhouse-release.json',  # Read the exact tool URL and digest.
+                        '--pool',
                         '/pool',  # Retain verified bytes in the shared pool.
                     ],
                     writable_pool=True,
