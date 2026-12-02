@@ -3,6 +3,7 @@
 !provider.py
 !manual.py
 !main.py
+!interpreter.py
 !application.py
 !job_input.py
 !prompts/
