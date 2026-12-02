@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from work import checkout_image_lease, temporary_run_directory, retained_run, write_record, read_record, run_lock
+from work import checkout_image_lease, retained_run, write_record, read_record, run_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ class Build:
         self.docker = ['docker', '--host', host]
 
     def run(self, arguments, **kwargs):
+        if not kwargs.get('capture_output'):
+            kwargs.setdefault('stderr', getattr(self, 'operation_stderr', None))
         try:
             return subprocess.run(arguments, cwd=ROOT, env=self.environment, check=True, **kwargs)
         except subprocess.CalledProcessError as error:
@@ -53,6 +55,22 @@ class Build:
                 print(error.stderr, file=sys.stderr, end='')
 
             raise
+
+    @contextmanager
+    def operation(self, operation, profile):
+        """Retain mounted inputs on interruption; only a completed owner publishes."""
+        revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': []}
+        with retained_run(ROOT, operation, request, 'result.json') as run:
+            log.info('%s run: %s', operation, run)
+            previous = getattr(self, 'operation_stderr', None)
+            with (run / 'logs/operation.log').open('x') as errors:
+                os.fchmod(errors.fileno(), 0o600)
+                self.operation_stderr = errors
+                try:
+                    yield run
+                finally:
+                    self.operation_stderr = previous
 
     def bake(self, target):
         document = json.loads(self.run(self.docker + ['buildx', 'bake', '-f', 'compose/images.yaml', '--print', target], capture_output=True, text=True).stdout)
@@ -189,17 +207,19 @@ class Build:
 
         self.require_image(image)
 
-        with temporary_run_directory(ROOT, 'prepare') as stage:
+        with self.operation('prepare', profile) as run:
+            stage = run / 'inputs'
             self.captured_tool(stage)
             shutil.copyfile(ROOT / 'builds' / profile / 'pyproject.toml', stage / 'pyproject.toml')
 
             project = tomllib.loads((stage / 'pyproject.toml').read_text())
 
+            prepared = []
             for (package, source) in project['tool']['wheelhouse'].get('sources', {}).items():
                 if (not isinstance(source, dict)) or ('sha256' not in source):
                     continue
 
-                self.wheelhouse_tool(
+                result = self.wheelhouse_tool(
                     image,
                     stage,
                     'acquire',  # Prepare the declared exact wheel without dependency resolution.
@@ -211,14 +231,17 @@ class Build:
                     '/pool',  # Retain already verified unchanged wheels across later updates.
                     online=True,
                 )
+                prepared.append({'package': package, 'sha256': source['sha256'], 'result': json.loads(result)})
+            write_record(run / 'result.json', {'project_sha256': digest(stage / 'pyproject.toml'), 'prepared': prepared})
 
     def lock(self, profile):
         """Resolve one complete role and replace its generated lock only after success."""
         target = self.bake(profile)
-        image = self.prepare_lock_image(target)
         directory = ROOT / 'builds' / profile
 
-        with temporary_run_directory(ROOT, 'lock') as stage:
+        with self.operation('lock', profile) as run:
+            stage = run / 'inputs'
+            image = self.prepare_lock_image(target)
             self.captured_tool(stage)
             shutil.copyfile(directory / 'pyproject.toml', stage / 'pyproject.toml')
 
@@ -243,12 +266,13 @@ class Build:
 
             resolved = json.loads((scratch / 'pylock.toml').read_text())
             resolved['project-sha256'] = digest(stage / 'pyproject.toml')
+            lock_bytes = (json.dumps(resolved, indent=2, sort_keys=True) + '\n').encode()
 
             with tempfile.NamedTemporaryFile(dir=directory, prefix='.pylock-', delete=False) as generated:
                 temporary_lock = Path(generated.name)
 
                 try:
-                    generated.write((json.dumps(resolved, indent=2, sort_keys=True) + '\n').encode())
+                    generated.write(lock_bytes)
 
                     generated.flush()
                     os.fsync(generated.fileno())
@@ -256,6 +280,7 @@ class Build:
                     os.replace(temporary_lock, directory / 'pylock.toml')
                 finally:
                     temporary_lock.unlink(missing_ok=True)
+            write_record(run / 'result.json', {'path': str(directory / 'pylock.toml'), 'sha256': hashlib.sha256(lock_bytes).hexdigest(), 'project_sha256': resolved['project-sha256']})
 
         log.info('Saved complete dependency lock: %s', directory / 'pylock.toml')
 
@@ -314,8 +339,8 @@ class Build:
     def acquire(self, profile):
         """Acquire the exact complete role selection without dependency resolution."""
 
-        with temporary_run_directory(ROOT, 'acquire') as stage, self.selected(profile, stage, acquire=True):
-            pass
+        with self.operation('acquire', profile) as run, self.selected(profile, run / 'inputs', acquire=True) as (stage, _plan, artifacts):
+            write_record(run / 'result.json', {'artifact_entries': artifacts, 'project_sha256': digest(stage / 'pyproject.toml'), 'lock_sha256': digest(stage / 'pylock.toml')})
 
         log.info('Dependencies ready for %s', profile)
 

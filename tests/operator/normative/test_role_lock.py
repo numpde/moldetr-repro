@@ -61,6 +61,27 @@ class RoleLockTests(unittest.TestCase):
 
         self.assertEqual([call.args[2] for call in self.builder.wheelhouse_tool.call_args_list], ['acquire', 'check'])
         self.assertTrue(self.builder.wheelhouse_tool.call_args_list[0].kwargs['online'])
+        (run,) = (self.root / 'tmp').glob('*_acquire')
+        self.assertEqual(read_record(run / 'result.json')['artifact_entries'], [])
+        self.assertEqual(read_record(run / 'result.json')['lock_sha256'], build.digest(self.lock))
+        self.assertFalse((self.root / 'tmp/acquire').exists())
+
+    def test_interrupted_acquisition_retains_mounted_inputs_and_no_success(self):
+        self.builder.wheelhouse_tool.side_effect = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.builder.acquire('provider')
+        (run,) = (self.root / 'tmp').glob('*_acquire.in-progress')
+        self.assertEqual(build.digest(run / 'inputs/pyproject.toml'), self.checksum)
+        self.assertFalse((run / 'result.json').exists())
+
+    def test_prepare_records_the_exact_wheelhouse_result_and_declared_hash(self):
+        self.project.write_text('[project]\ndependencies=[]\n[tool.wheelhouse.sources]\nfixture={wheel="https://example.invalid/fixture.whl",sha256="declared-hash"}\n')
+        self.builder.wheelhouse_tool.return_value = '{"artifacts":["fixture.whl"],"path":"/pool/fixture.whl","downloaded":[]}'
+        self.builder.prepare('provider')
+        (run,) = (self.root / 'tmp').glob('*_prepare')
+        result = read_record(run / 'result.json')
+        self.assertEqual(result['prepared'], [{'package': 'fixture', 'sha256': 'declared-hash', 'result': {'artifacts': ['fixture.whl'], 'path': '/pool/fixture.whl', 'downloaded': []}}])
+        self.assertFalse((self.root / 'tmp/prepare').exists())
 
     def test_busy_checkout_refuses_build_before_creating_a_run(self):
         with checkout_image_lease(self.root, exclusive=False):
@@ -82,6 +103,9 @@ class RoleLockTests(unittest.TestCase):
 
         self.assertEqual(published['project-sha256'], self.checksum)
         self.assertEqual(published['wheelhouse-lock'], 1)
+        (run,) = (self.root / 'tmp').glob('*_lock')
+        self.assertEqual(read_record(run / 'result.json')['sha256'], build.digest(self.lock))
+        self.assertEqual(read_record(run / 'result.json')['project_sha256'], self.checksum)
 
         with self.assertRaisesRegex(ValueError, 'current pyproject.toml'):
             self.builder.acquire('provider')
@@ -122,3 +146,21 @@ class RoleLockTests(unittest.TestCase):
         builder.bake.assert_called_once_with('provider')
         (run,) = list((self.root / 'tmp').glob('*_build'))
         self.assertEqual(read_record(run / 'images.json')['images'], [{'tag': 'provider:original', 'id': 'sha256:build-result'}])
+
+    def test_lock_receipt_keeps_this_publication_when_a_later_writer_replaces_it(self):
+        self.builder.prepare_lock_image = Mock(return_value='resolver-image')
+        self.builder.wheelhouse_tool.side_effect = lambda _image, _stage, *_arguments, **options: (options['scratch'] / 'pylock.toml').write_text('{"wheelhouse-lock":1}')
+        replace = build.os.replace
+        published = []
+
+        def later_writer(source, destination):
+            replace(source, destination)
+            if destination == self.lock:
+                published.append(build.digest(self.lock))
+                self.lock.write_text('a later owner published another lock\n')
+
+        with patch.object(build.os, 'replace', side_effect=later_writer):
+            self.builder.lock('provider')
+        (run,) = (self.root / 'tmp').glob('*_lock')
+        self.assertEqual(read_record(run / 'result.json')['sha256'], published[0])
+        self.assertNotEqual(published[0], build.digest(self.lock))
