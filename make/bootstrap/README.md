@@ -4,7 +4,7 @@
 Do not edit it here. `acquisition-manifest.json` records the exact source revision,
 member hashes and dependency wheels; the launcher verifies it before use.
 
-`release.json` pins the published SDK 0.7.9 acquisition archive by version and
+`release.json` pins the published SDK acquisition archive by version and
 SHA-256. The imported manifest identifies its SDK source commit and bundled
 dependencies. Runtime SDK wheels are independently pinned in the three SDK role
 declarations under `builds/`.
