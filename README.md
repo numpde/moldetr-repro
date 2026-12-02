@@ -153,6 +153,21 @@ The local provider allows ten minutes for graceful shutdown across interpreter,
 input, model and API/delivery retirement. This is separate from the five-minute
 source-cache deadline; unresolved delivery can still exceed the shutdown grace.
 
+`make up` and `make down` hold the checkout image lease exclusively; the
+maintained builder holds it shared. Existing containers must match this checkout
+and project. Up also admits the exact selected provider image's mounted API key,
+ordered interpreter keys and static SDK settings before signalling the incumbent.
+This does not enter application resources or load models. Build the updated
+provider image explicitly; tests and image builds for this lifecycle correction
+remain deferred.
+
+Both actions send SIGTERM to the exact provider and wait for a clean SDK exit
+without forcing it. `make down DEPLOYMENT=localhost DOCKER_CONTEXT=science` then
+stops the selected graph and preserves named volumes. Unconfirmed retirement
+leaves workers intact; unresolved work can keep the command waiting. A later
+startup failure preserves its actual state for status/log inspection and does
+not trigger an inferred rollback. Container startup does not prove API acceptance.
+
 Before stopping any service, `make up` checks the selected provider configuration
 and reader image against the rendered scratch and memory limits. Supply
 `input.working_bytes` as explicit parser/work headroom. Retained Upload bytes,

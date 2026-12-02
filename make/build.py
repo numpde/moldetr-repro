@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from work import temporary_run_directory
+from work import checkout_image_lease, temporary_run_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -323,7 +323,7 @@ class Build:
     def build(self, profile):
         """Build offline from the complete checked wheel selection and its hashed projection."""
 
-        with self.selected(profile) as (stage, base, artifacts):
+        with checkout_image_lease(ROOT, exclusive=False), self.selected(profile) as (stage, base, artifacts):
             wheels = stage / 'wheels'
 
             wheels.mkdir()

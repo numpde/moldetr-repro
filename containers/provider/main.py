@@ -7,7 +7,11 @@ import logging
 import pathlib
 import tomllib
 
-from provider_core.execution import ConditionRecovery, ObservationRecovery
+from provider_core.adapters.nmr.v1.hello import hello_body
+from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
+from provider_core.delivery_worker import require_delivery_retry_settings
+from provider_core.tools import require_positive_number
+from provider_core.type_requirements import require_type
 from provider_core.provider_clients import ProviderClients
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
@@ -32,7 +36,7 @@ def new_hello_retry_policy(_api):
     return reject
 
 
-async def serve(*, config: pathlib.Path) -> None:
+async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     """Keep the model loaded while the SDK job service consumes API work."""
     configuration = config.read_bytes()
     deployment = tomllib.loads(configuration.decode())
@@ -56,7 +60,23 @@ async def serve(*, config: pathlib.Path) -> None:
         on_recovered=JobService.recovery_notice,
     )
 
+    limits = LiveAttemptLimits(**deployment["service"]["limits"])
+    allowed_job_states = frozenset(deployment["service"]["allowed_job_states"])
+    delivery_retry = deployment["service"]["delivery_retry"]
+    maximum_preparations = deployment["service"]["maximum_preparations"]
+    require_execution_settings(
+        allowed_job_states=allowed_job_states, poll_seconds=policy.observation_seconds,
+        task_settle_seconds=policy.settle_seconds,
+    )
+    require_delivery_retry_settings(delivery_retry["initial_seconds"], delivery_retry["max_seconds"])
+    require_type(maximum_preparations, int)
+    require_positive_number(maximum_preparations)
+
     offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
+    # Validate the exact announcement before model entry, using the same SDK
+    # serializer as publication; discard bytes rather than retain another body.
+    hello_body(display_name=DISPLAY_NAME, description=provider_description, analysis_offerings=(offering,))
+    lifetime = ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"]))
     application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings)
 
     def new_service(resources, *, stopping):
@@ -74,8 +94,8 @@ async def serve(*, config: pathlib.Path) -> None:
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,
-            limits=LiveAttemptLimits(**deployment["service"]["limits"]),
-            maximum_preparations=deployment["service"]["maximum_preparations"],
+            limits=limits,
+            maximum_preparations=maximum_preparations,
             display_name=DISPLAY_NAME,
             description=provider_description,
             policy=policy,
@@ -83,9 +103,9 @@ async def serve(*, config: pathlib.Path) -> None:
             new_delivery=clients.new_delivery,
             stopping=stopping,
             execution_stopping=stopping,
-            allowed_job_states=frozenset(deployment["service"]["allowed_job_states"]),
-            delivery_retry_initial_seconds=deployment["service"]["delivery_retry"]["initial_seconds"],
-            delivery_retry_max_seconds=deployment["service"]["delivery_retry"]["max_seconds"],
+            allowed_job_states=allowed_job_states,
+            delivery_retry_initial_seconds=delivery_retry["initial_seconds"],
+            delivery_retry_max_seconds=delivery_retry["max_seconds"],
             observation_recovery=observation_recovery,
             condition_recovery=condition_recovery,
             new_hello_retry_policy=new_hello_retry_policy,
@@ -94,8 +114,13 @@ async def serve(*, config: pathlib.Path) -> None:
             diagnostic_secrets=interpreter_settings.diagnostic_secrets,
         )
 
+    if check_config:
+        # All direct inputs and static SDK policy above are admitted; application
+        # resource entry, model initialization and network access have not begun.
+        return
+
     await serve_provider(
-        lifetime=ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"])),
+        lifetime=lifetime,
         resources=application,
         new_service=new_service,
         diagnostic_secrets=interpreter_settings.diagnostic_secrets,
@@ -107,6 +132,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
 
     parser.add_argument("--config", required=True, type=pathlib.Path)
+    parser.add_argument("--check-config", action="store_true")
     args = vars(parser.parse_args())
 
     asyncio.run(serve(**args))
