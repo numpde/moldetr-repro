@@ -178,8 +178,9 @@ ordered interpreter keys and static SDK settings before signalling the incumbent
 This does not enter application resources or load models. On 2026-12-02, the
 localhost CPU images were built and started on fw's rootless `science` engine,
 and the API accepted the provider's signed Hello. The provider's credential
-mounts are read-only; workers receive no credentials or GPU grants. Automated
-tests and new scientific Jobs remain deferred.
+mounts are read-only; workers receive no credentials or GPU grants. The operator,
+provider and binding suites and the isolated real CPU model/SDK checks passed.
+No live API Jobs were submitted; ProArt runtime qualification remains open.
 
 Both actions send SIGTERM to the exact provider and wait for a clean SDK exit
 without forcing it. `make down DEPLOYMENT=localhost DOCKER_CONTEXT=science` then
