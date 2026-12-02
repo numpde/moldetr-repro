@@ -1,0 +1,28 @@
+# Select the production CPU model worker and bound its memory and process count.
+# Both manual runs and the API service use this worker and its existing,
+# read-only checkpoint volume. Supply provider.toml with real runtime settings
+# before starting either mode; this file only connects that configuration.
+name: moldetr-nmr-dapp32-com
+services:
+  manual:
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+  worker:
+    extends:
+      file: compose/images.yaml
+      service: worker-cpu
+    build: !reset null
+    cpus: 2
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 128
+configs:
+  # Provision the real runtime bindings before starting this deployment.
+  deployment_provider:
+    file: deployments/nmr-dapp32-com/provider.toml
+volumes:
+  checkpoints:
+    external: true
+    name: moldetr-weights_checkpoints

@@ -114,6 +114,23 @@ then reserves one shared prediction-batch entry. Completed model failures retain
 their original diagnostic occurrence through SDK terminal delivery. Lost or
 unverified outcomes stay unresolved.
 
+`deployments/nmr-dapp32-com/` supplies the matching CPU source target for
+ProArt: `https://nmr.dapp32.com`, profile `run`, provider `moldetr-pa-a` and
+same-origin Upload storage. Select it with `DEPLOYMENT=nmr-dapp32-com`; the
+ordinary Make/Compose workflow is unchanged. It uses system API trust and the
+existing production interpreter DNS route, with only its own canonical signer
+and ordered interpreter directory mounted read-only from
+`/home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/moldetr-pa-a/`.
+
+This production target is source preparation, not a deployed or qualified Mol
+service. Before startup, provision the selected images, external checkpoint
+volume with the verified checkpoint and adjacent sanitized marker, and admitted
+shared API/store/outbox and interpreter routes. No production checkpoint or
+model volume is created by this port, no model is downloaded, and CPU policy
+values are the existing local baseline rather than a production capacity claim.
+Tests, builds and live API/model checks remain deferred. Existing providers and
+CUDA work are untouched.
+
 `deployments/localhost/provider.toml` supplies the local CPU configuration.
 Startup still requires the external API and shared services described below.
 

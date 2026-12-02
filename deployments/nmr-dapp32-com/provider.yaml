@@ -1,0 +1,57 @@
+# Connect the common API service to this deployment's separate input reader.
+# Only the provider receives its credentials and the shared
+# API/result-delivery sockets. The reader shares only its own socket directory
+# with the provider.
+# Real production credentials and admitted proxy/outbox bindings are required.
+# HTTPS uses system trust; this target does not claim installed readiness.
+services:
+  provider:
+    extends:
+      file: compose/input.yaml
+      service: provider
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    # Allow serial interpreter/input retirement, model shutdown and API delivery.
+    # Unresolved delivery can outlast this grace; it does not prove settlement.
+    stop_grace_period: 600s
+    group_add:
+    - '1000'
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/moldetr-pa-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/moldetr-pa-a/interpreters/provider/openai-chat-completions.d
+      target: /run/credentials/interpreters/provider/openai-chat-completions.d
+      read_only: true
+      bind:
+        create_host_path: false
+  input-worker:
+    extends:
+      file: compose/input.yaml
+      service: input-worker
+  interpreter-proxy:
+    # Match the existing production interpreter route's host resolver grant.
+    configs:
+    - source: interpreter_dns
+      target: /run/systemd/resolve/resolv.conf
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 32
+configs:
+  interpreter_dns:
+    file: /run/systemd/resolve/resolv.conf
+volumes:
+  input-runner: {}
+  api-proxy:
+    external: true
+    name: nmr-api-delivery-proxy-socket
+  api-outbox:
+    external: true
+    name: nmr-api-delivery-outbox-socket
