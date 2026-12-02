@@ -85,14 +85,16 @@ class Runtime:
         check(self, plan)
         command = self.compose(api=True)
         containers = self.containers(plan)
+        providers = [container['Id'] for container in containers if container['Config']['Labels'].get('com.docker.compose.service') == 'provider']
+        if len(providers) > 1:
+            raise ValueError('Cannot replace the workers: more than one provider owns the selected deployment')
+        if not providers and containers:
+            raise RuntimeError('Cannot replace workers: the provider is absent, so SDK retirement is unconfirmed; inspect the retained services')
         images = [service['image'] for service in plan['services'].values() if not service.get('profiles')]
         self.run(self.docker + ['image', 'inspect', *images], stdout=subprocess.DEVNULL)
         # Admit the real mounted API, signer, endpoints and service policy in
         # the selected provider image before signalling the incumbent.
         self.run(command + ['run', '--rm', '--no-deps', '-T', 'provider', *plan['services']['provider']['command'], '--check-config'])
-        providers = [container['Id'] for container in containers if container['Config']['Labels'].get('com.docker.compose.service') == 'provider']
-        if len(providers) > 1:
-            raise ValueError('Cannot replace the workers: more than one provider owns the selected deployment')
         for provider in providers:
             log.info('Stopping the current provider and waiting for SDK retirement')
             self.run(self.docker + ['stop', '--signal', 'SIGTERM', '--timeout', '-1', provider])
