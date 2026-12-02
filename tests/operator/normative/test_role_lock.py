@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from make import build
-from make.bootstrap.acquisition.tools.work import checkout_image_lease, read_record, write_record
+from make.bootstrap.acquisition.tools.work import checkout_image_lease, read_record, write_record, require_settled_engine_runs
 
 
 class RoleLockTests(unittest.TestCase):
@@ -58,6 +58,77 @@ class RoleLockTests(unittest.TestCase):
                     self.builder.require_image.assert_not_called()
                     self.builder.captured_tool.assert_not_called()
                     self.builder.wheelhouse_tool.assert_not_called()
+                    self.assert_capture_failure_settled()
+
+    def assert_capture_failure_settled(self):
+        self.assertFalse(list((self.root / 'tmp').glob('*.in-progress')))
+        failed_runs = list((self.root / 'tmp').glob('*.failed'))
+        self.assertTrue(failed_runs)
+        for failed_run in failed_runs:
+            request = read_record(failed_run / 'inputs/request.json')
+            self.assertEqual('failure', read_record(failed_run / request['output'])['outcome'])
+        with checkout_image_lease(self.root, exclusive=True):
+            require_settled_engine_runs(self.root, self.builder.host)
+
+    def test_missing_lock_settles_without_engine_dispatch(self):
+        self.lock.unlink()
+        for operation in (self.builder.acquire, self.builder.build):
+            with self.subTest(operation=operation.__name__):
+                with self.assertRaises(FileNotFoundError):
+                    operation('provider')
+                self.assert_capture_failure_settled()
+        self.builder.bake.assert_not_called()
+        self.builder.wheelhouse_tool.assert_not_called()
+
+    def test_missing_or_corrupt_tool_settles_before_any_engine_operation(self):
+        self.builder.captured_tool = build.Build.captured_tool.__get__(self.builder)
+        (self.root / 'builds/wheelhouse-release.json').write_text(json.dumps({
+            'name': 'fixture.pyz', 'sha256': '0' * 64,
+        }))
+        for tool_state in ('missing', 'corrupt'):
+            if tool_state == 'corrupt':
+                (self.builder.pool / 'fixture.pyz').write_bytes(b'wrong tool bytes')
+            for operation in (self.builder.prepare, self.builder.lock, self.builder.acquire, self.builder.build):
+                with self.subTest(tool_state=tool_state, operation=operation.__name__):
+                    with self.assertRaises((FileNotFoundError, ValueError)):
+                        operation('provider')
+                    self.assert_capture_failure_settled()
+        self.builder.bake.assert_not_called()
+        self.builder.require_image.assert_not_called()
+        self.builder.wheelhouse_tool.assert_not_called()
+        self.assertTrue(all(call.args[0] == ['git', 'rev-parse', 'HEAD']
+                            for call in self.builder.run.call_args_list))
+
+    def test_changed_captured_bytes_settle_without_engine_dispatch(self):
+        copyfile = build.shutil.copyfile
+
+        def corrupt_captured_lock(source, destination):
+            copyfile(source, destination)
+            if destination.name == 'pylock.toml':
+                destination.write_text('{"project-sha256":"changed during capture"}')
+
+        with patch.object(build.shutil, 'copyfile', side_effect=corrupt_captured_lock):
+            with self.assertRaisesRegex(ValueError, 'current pyproject.toml'):
+                self.builder.acquire('provider')
+        self.assert_capture_failure_settled()
+        self.builder.bake.assert_not_called()
+        self.builder.wheelhouse_tool.assert_not_called()
+
+    def test_capture_interruption_settles_but_failed_publication_keeps_both_causes(self):
+        capture_failure = KeyboardInterrupt()
+        self.builder.captured_tool.side_effect = capture_failure
+        with self.assertRaises(KeyboardInterrupt) as observed:
+            self.builder.acquire('provider')
+        self.assertIs(capture_failure, observed.exception)
+        self.assert_capture_failure_settled()
+        publication_failure = OSError('fixture publication failed')
+        with patch.object(build, 'complete_run', side_effect=publication_failure):
+            with self.assertRaises(BaseExceptionGroup) as observed:
+                self.builder.acquire('provider')
+        self.assertEqual((capture_failure, publication_failure), observed.exception.exceptions)
+        self.assertEqual(1, len(list((self.root / 'tmp').glob('*.in-progress'))))
+        self.builder.bake.assert_not_called()
+        self.builder.wheelhouse_tool.assert_not_called()
 
     def test_unchanged_declaration_allows_acquisition_and_offline_check(self):
         self.builder.acquire('provider')

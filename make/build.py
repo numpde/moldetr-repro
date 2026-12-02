@@ -13,7 +13,15 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from make.bootstrap.acquisition.tools.work import checkout_image_lease, retained_run, write_record, read_record, run_lock
+
+from make.bootstrap.acquisition.tools.work import (
+    checkout_image_lease,
+    complete_run,
+    retained_run,
+    write_record,
+    read_record,
+    run_lock,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -40,7 +48,13 @@ class Build:
         if not self.pool.is_dir() or (self.pool == ROOT) or (ROOT in self.pool.parents) or (self.pool in ROOT.parents):
             raise ValueError(f'WHEELHOUSE={str(self.pool)!r} should be a directory outside the checkout and its ancestors')
 
-        self.environment = {key: value for (key, value) in os.environ.items() if not key.startswith(('COMPOSE_', 'BUILDX_')) and (key not in ('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH'))}
+        self.environment = {
+            key: value
+            for (key, value) in os.environ.items()
+            if
+            not key.startswith(('COMPOSE_', 'BUILDX_')) and
+            (key not in ('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH'))
+        }
 
         (self.host, self.proxy) = (host, proxy)
         self.docker = ['docker', '--host', host]
@@ -49,6 +63,7 @@ class Build:
         if not kwargs.get('capture_output'):
             kwargs.setdefault('stderr', getattr(self, 'operation_stderr', None))
             kwargs.setdefault('stdout', getattr(self, 'operation_stderr', None))
+
         try:
             return subprocess.run(arguments, cwd=ROOT, env=self.environment, check=True, **kwargs)
         except subprocess.CalledProcessError as error:
@@ -61,25 +76,48 @@ class Build:
     def operation(self, operation, profile):
         """Retain mounted inputs on interruption; only a completed owner publishes."""
         revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': [], 'wheelhouse': str(self.pool)}
+
+        request = {
+            'profile': profile,
+            'engine': self.host,
+            'revision': revision,
+            'dependencies': [],
+            'wheelhouse': str(self.pool),
+        }
+
         with retained_run(ROOT, operation, request, 'result.json') as run:
             log.info('%s run: %s', operation, run)
             previous = getattr(self, 'operation_stderr', None)
+
             with (run / 'logs/operation.log').open('x') as errors:
                 os.fchmod(errors.fileno(), 0o600)
                 self.operation_stderr = errors
+
                 try:
                     yield run
                 finally:
                     self.operation_stderr = previous
 
     def bake(self, target):
-        document = json.loads(self.run(self.docker + ['buildx', 'bake', '-f', 'compose/images.yaml', '--print', target], capture_output=True, text=True).stdout)
+        document = json.loads(
+            self.run(
+                self.docker + ['buildx', 'bake', '-f', 'compose/images.yaml', '--print', target],
+                capture_output=True,
+                text=True,
+            ).stdout
+        )
 
         return document['target'][target]
 
     def image(self, service):
-        document = json.loads(self.run(self.docker + ['compose', '-f', 'compose/images.yaml', 'config', '--format', 'json'], capture_output=True, text=True).stdout)
+        document = json.loads(
+            self.run(
+                self.docker + ['compose', '-f', 'compose/images.yaml', 'config', '--format', 'json'],
+                capture_output=True,
+                text=True,
+            ).stdout
+        )
+
         return document['services'][service]['image']
 
     def require_image(self, image):
@@ -100,7 +138,10 @@ class Build:
                     [
                         (self.pool, '/pool'),
                         (ROOT / 'builds/wheelhouse-release.json', '/wheelhouse-release.json'),
-                        (ROOT / 'make/bootstrap/acquisition/acquisition_tool/adapters/public_release.py', '/public_release.py'),
+                        (
+                            ROOT / 'make/bootstrap/acquisition/acquisition_tool/adapters/public_release.py',
+                            '/public_release.py',
+                        ),
                     ],
                     [
                         '-B',  # Keep bytecode out of captured source mounts.
@@ -123,7 +164,25 @@ class Build:
         return (tool, pin['sha256'])
 
     def container_options(self, mounts, writable_pool=False, scratch=None):
-        command = ['--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--cpus', '2', '--memory', '4g', '--tmpfs', '/tmp:rw,nosuid,nodev,size=3g', '-e', 'HOME=/tmp', '-e', 'PROVIDER_CORE_IN_CONTAINER=1']
+        command = [
+            '--read-only',
+            '--cap-drop',
+            'ALL',
+            '--security-opt',
+            'no-new-privileges',
+            '--pids-limit',
+            '64',
+            '--cpus',
+            '2',
+            '--memory',
+            '4g',
+            '--tmpfs',
+            '/tmp:rw,nosuid,nodev,size=3g',
+            '-e',
+            'HOME=/tmp',
+            '-e',
+            'PROVIDER_CORE_IN_CONTAINER=1',
+        ]
 
         if scratch is not None:
             mounts = [*mounts, (scratch, '/scratch')]
@@ -133,7 +192,11 @@ class Build:
             if ',' in str(source):
                 raise ValueError(f'Cannot mount {source}: Docker bind paths cannot contain commas')
 
-            command += ['--mount', f'type=bind,src={source},dst={target}' + ('' if (writable_pool and (target == '/pool')) or (target == '/scratch') else ',readonly')]
+            command += [
+                '--mount',
+                f'type=bind,src={source},dst={target}'
+                + ('' if (writable_pool and (target == '/pool')) or (target == '/scratch') else ',readonly'),
+            ]
 
         return command
 
@@ -141,14 +204,25 @@ class Build:
         user = '65532:65532'
 
         if writable_pool or (scratch is not None):
-            options = json.loads(self.run(self.docker + ['info', '--format', '{{json .SecurityOptions}}'], capture_output=True, text=True).stdout)
+            options = json.loads(
+                self.run(
+                    self.docker + ['info', '--format', '{{json .SecurityOptions}}'],
+                    capture_output=True,
+                    text=True
+                ).stdout
+            )
 
             if 'name=rootless' not in options:
                 raise ValueError('Resolver scratch requires a rootless engine so host files retain the invoking user')
 
             user = '0:0'
 
-        return self.docker + ['run', '--rm', '--pull=never', '--network', 'none', '--user', user] + self.container_options(mounts, writable_pool, scratch) + ['--entrypoint', 'python', image]
+        return (
+            self.docker
+            + ['run', '--rm', '--pull=never', '--network', 'none', '--user', user]
+            + self.container_options(mounts, writable_pool, scratch)
+            + ['--entrypoint', 'python', image]
+        )
 
     def acquisition_command(self, image, mounts, arguments, writable_pool=False):
         if self.proxy is None:
@@ -164,7 +238,7 @@ class Build:
             '--entrypoint',
             'python',
             '--',
-            *arguments
+            *arguments,
         ]
 
     def wheelhouse_tool(self, image, stage, *arguments, online=False, scratch=None):
@@ -194,7 +268,20 @@ class Build:
 
         self.require_image(base)
         self.require_image(lock['contexts']['uv'].removeprefix('docker-image://'))
-        self.run(self.docker + ['buildx', 'bake', '-f', 'compose/images.yaml', 'lock', '--set', 'lock.args.PYTHON_BASE=' + base, '--load'])
+
+        self.run(
+            self.docker
+            + [
+                'buildx',
+                'bake',
+                '-f',
+                'compose/images.yaml',
+                'lock',
+                '--set',
+                'lock.args.PYTHON_BASE=' + base,
+                '--load',
+            ]
+        )
 
         return lock['tags'][0]
 
@@ -208,21 +295,55 @@ class Build:
         if digest(destination) != checksum:
             raise ValueError(f'Cannot use captured Wheelhouse {destination=!s}: its SHA-256 differs from the independent tool pin')
 
+    def capture_inputs(self, role_profile, run_directory, *, locked):
+        """Settle local capture failures before any input is granted to an engine."""
+        role_directory = ROOT / 'builds' / role_profile
+        captured_inputs = run_directory / 'inputs'
+        lock_path = role_directory / 'pylock.toml'
+
+        try:
+            if locked:
+                if not lock_path.is_file():
+                    raise FileNotFoundError(f'Cannot use {role_profile=}: complete wheel {lock_path=!s} is missing; prepare the declared prerequisites and run make lock')
+
+            shutil.copyfile(role_directory / 'pyproject.toml', captured_inputs / 'pyproject.toml')
+
+            if locked:
+                shutil.copyfile(lock_path, captured_inputs / 'pylock.toml')
+                captured_lock = json.loads((captured_inputs / 'pylock.toml').read_text())
+
+                if not (captured_lock.get('project-sha256') == digest(captured_inputs / 'pyproject.toml')):
+                    raise ValueError(f'Cannot use {role_profile=}: {lock_path=!s} was not resolved from the current pyproject.toml; run make lock for this profile')
+
+            project_declaration = tomllib.loads((captured_inputs / 'pyproject.toml').read_text())
+
+            self.captured_tool(captured_inputs)
+        except BaseException as capture_failure:
+            try:
+                complete_run(ROOT, run_directory, {}, 'failure')
+            except BaseException as publication_failure:
+                raise BaseExceptionGroup(
+                    'Input capture and failure-record completion both failed',
+                    (capture_failure, publication_failure)
+                ) from None
+
+            raise
+
+        return project_declaration
+
     def prepare(self, profile):
         """Acquire exact declared wheel inputs before metadata-only role locking."""
-        image = self.bake(profile)['args']['PYTHON_BASE']
-
-        self.require_image(image)
 
         with self.operation('prepare', profile) as run:
             stage = run / 'inputs'
-            self.captured_tool(stage)
-            shutil.copyfile(ROOT / 'builds' / profile / 'pyproject.toml', stage / 'pyproject.toml')
+            project_declaration = self.capture_inputs(profile, run, locked=False)
+            image = self.bake(profile)['args']['PYTHON_BASE']
 
-            project = tomllib.loads((stage / 'pyproject.toml').read_text())
+            self.require_image(image)
 
             prepared = []
-            for (package, source) in project['tool']['wheelhouse'].get('sources', {}).items():
+
+            for (package, source) in project_declaration['tool']['wheelhouse'].get('sources', {}).items():
                 if (not isinstance(source, dict)) or ('sha256' not in source):
                     continue
 
@@ -238,19 +359,24 @@ class Build:
                     '/pool',  # Retain already verified unchanged wheels across later updates.
                     online=True,
                 )
+
                 prepared.append({'package': package, 'sha256': source['sha256'], 'result': json.loads(result)})
-            write_record(run / 'result.json', {'project_sha256': digest(stage / 'pyproject.toml'), 'prepared': prepared})
+
+            write_record(
+                run / 'result.json',
+                {'project_sha256': digest(stage / 'pyproject.toml'), 'prepared': prepared}
+            )
 
     def lock(self, profile):
         """Resolve one complete role and replace its generated lock only after success."""
-        target = self.bake(profile)
         directory = ROOT / 'builds' / profile
 
         with self.operation('lock', profile) as run:
             stage = run / 'inputs'
+
+            self.capture_inputs(profile, run, locked=False)
+            target = self.bake(profile)
             image = self.prepare_lock_image(target)
-            self.captured_tool(stage)
-            shutil.copyfile(directory / 'pyproject.toml', stage / 'pyproject.toml')
 
             scratch = stage / 'scratch'
 
@@ -287,31 +413,28 @@ class Build:
                     os.replace(temporary_lock, directory / 'pylock.toml')
                 finally:
                     temporary_lock.unlink(missing_ok=True)
-            write_record(run / 'result.json', {'path': str(directory / 'pylock.toml'), 'sha256': hashlib.sha256(lock_bytes).hexdigest(), 'project_sha256': resolved['project-sha256']})
+
+            write_record(
+                run / 'result.json',
+                {
+                    'path': str(directory / 'pylock.toml'),
+                    'sha256': hashlib.sha256(lock_bytes).hexdigest(),
+                    'project_sha256': resolved['project-sha256'],
+                },
+            )
 
         log.info('Saved complete dependency lock: %s', directory / 'pylock.toml')
 
     @contextmanager
-    def selected(self, profile, stage, acquire=False):
+    def selected(self, profile, run, acquire=False):
         """Capture one complete role lock, optionally acquire it, then verify it offline."""
-        directory = ROOT / 'builds' / profile
-        lock = directory / 'pylock.toml'
+        stage = run / 'inputs'
 
-        if not lock.is_file():
-            raise FileNotFoundError(f'Cannot use {profile=}: complete wheel {lock=!s} is missing; prepare the declared prerequisites and run make lock')
-
-        shutil.copyfile(directory / 'pyproject.toml', stage / 'pyproject.toml')
-        shutil.copyfile(lock, stage / 'pylock.toml')
-        selected = json.loads((stage / 'pylock.toml').read_text())
-
-        if selected.get('project-sha256') != digest(stage / 'pyproject.toml'):
-            raise ValueError(f'Cannot use {profile=}: {lock=!s} was not resolved from the current pyproject.toml; run make lock for this profile')
-
+        self.capture_inputs(profile, run, locked=True)
         target = self.bake(profile)
         base = target['args']['PYTHON_BASE']
 
         self.require_image(base)
-        self.captured_tool(stage)
 
         if acquire:
             log.info('Acquiring complete locked %s wheel selection', profile)
@@ -346,8 +469,18 @@ class Build:
     def acquire(self, profile):
         """Acquire the exact complete role selection without dependency resolution."""
 
-        with self.operation('acquire', profile) as run, self.selected(profile, run / 'inputs', acquire=True) as (stage, _plan, artifacts):
-            write_record(run / 'result.json', {'artifact_entries': artifacts, 'project_sha256': digest(stage / 'pyproject.toml'), 'lock_sha256': digest(stage / 'pylock.toml')})
+        with (
+            self.operation('acquire', profile) as run,
+            self.selected(profile, run, acquire=True) as (stage, _plan, artifacts),
+        ):
+            write_record(
+                run / 'result.json',
+                {
+                    'artifact_entries': artifacts,
+                    'project_sha256': digest(stage / 'pyproject.toml'),
+                    'lock_sha256': digest(stage / 'pylock.toml'),
+                },
+            )
 
         log.info('Dependencies ready for %s', profile)
 
@@ -355,18 +488,40 @@ class Build:
         """Build offline from the complete checked wheel selection and its hashed projection."""
 
         revision = self.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        request = {'profile': profile, 'engine': self.host, 'revision': revision, 'dependencies': [], 'wheelhouse': str(self.pool)}
-        with checkout_image_lease(ROOT, exclusive=True), retained_run(ROOT, 'build', request, 'images.json') as run, self.selected(profile, run / 'inputs') as (stage, plan, artifacts):
+
+        request = {
+            'profile': profile,
+            'engine': self.host,
+            'revision': revision,
+            'dependencies': [],
+            'wheelhouse': str(self.pool),
+        }
+
+        with (
+            checkout_image_lease(ROOT, exclusive=True),
+            retained_run(ROOT, 'build', request, 'images.json') as run,
+            self.selected(profile, run) as (stage, plan, artifacts),
+        ):
             base = plan['args']['PYTHON_BASE']
             bake_file = stage / 'bake.json'
+
             write_record(bake_file, {'target': {profile: plan}})
+
             with run_lock(ROOT):
-                write_record(stage / 'request.json', read_record(stage / 'request.json') | {
-                    'project_sha256': digest(stage / 'pyproject.toml'),
-                    'lock_sha256': digest(stage / 'pylock.toml'),
-                    'bake_sha256': digest(bake_file),
-                    'wheels': [{'filename': item['filename'], 'sha256': item['sha256']} for item in artifacts],
-                })
+                write_record(
+                    stage / 'request.json',
+                    read_record(stage / 'request.json')
+                    | {
+                        'project_sha256': digest(stage / 'pyproject.toml'),
+                        'lock_sha256': digest(stage / 'pylock.toml'),
+                        'bake_sha256': digest(bake_file),
+                        'wheels': [
+                            {'filename': item['filename'], 'sha256': item['sha256']}
+                            for item in artifacts
+                        ],
+                    },
+                )
+
             wheels = stage / 'wheels'
 
             wheels.mkdir()
@@ -429,8 +584,10 @@ class Build:
 
             with (run / 'logs/build.log').open('x') as build_log:
                 os.fchmod(build_log.fileno(), 0o600)
+
                 self.run(
-                    self.docker + [
+                    self.docker
+                    + [
                         'buildx',  # Build using the selected local engine's builder.
                         'bake',  # Preserve the repository's image composition owner.
                         '-f',  # Read the repository's declared image build graph.
@@ -445,13 +602,20 @@ class Build:
                         '--set',  # Supply the atomically rendered hashed installation input.
                         profile + '.contexts.installation=' + str(scratch),  # Exclude host paths from pip input.
                         '--load',  # Publish a local image only after the build succeeds.
-                        '--metadata-file', str(scratch / 'build-result.json'),
+                        '--metadata-file',
+                        str(scratch / 'build-result.json'),
                     ],
-                    stdout=build_log, stderr=subprocess.STDOUT,
+                    stdout=build_log,
+                    stderr=subprocess.STDOUT,
                 )
+
             tags = plan['tags']
             identity = read_record(scratch / 'build-result.json')[profile]['containerimage.digest']
-            image = json.loads(self.run(self.docker + ['image', 'inspect', identity], capture_output=True, text=True).stdout)[0]
+
+            image = json.loads(
+                self.run(self.docker + ['image', 'inspect', identity], capture_output=True, text=True).stdout
+            )[0]
+
             write_record(run / 'images.json', {'images': [{'tag': tag, 'id': image['Id']} for tag in tags]})
 
         log.info('Build complete: %s', profile)
