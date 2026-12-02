@@ -13,14 +13,14 @@ class RuntimeNormativeTests(RuntimeFixture):
         runtime = Runtime('unix:///tmp/fake-docker.sock', 'localhost')
 
         with (
-            patch.object(runtime, 'config', return_value={}),
+            patch.object(runtime, 'config', return_value=self.plan),
             patch('capacity.check'),
             patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as execute,
         ):
             runtime.up()
 
         commands = [call.args[0] for call in execute.call_args_list]
-        self.assertFalse(any('stop' in command or 'inspect' in command for command in commands))
+        self.assertFalse(any('stop' in command or 'container' in command for command in commands))
         startup = commands[-1]
         self.assertIn('up', startup)
         self.assertIn('--no-build', startup)
@@ -42,10 +42,15 @@ class RuntimeNormativeTests(RuntimeFixture):
                     if 'ps' in command:
                         stdout = 'provider-id\n'
                     elif 'stop' in command:
-                        self.assertEqual(command[command.index('stop') + 1:], ['provider'])
+                        self.assertEqual(command[command.index('stop') + 1:], ['--signal', 'SIGTERM', '--timeout', '-1', 'provider-id'])
                         running = False
                         events.append('stopped')
-                    elif 'inspect' in command:
+                    elif 'container' in command and '--format' not in command:
+                        stdout = json.dumps([self.container()])
+                        events.append('owned')
+                    elif '--check-config' in command:
+                        events.append('admitted')
+                    elif '--format' in command:
                         self.assertEqual(command[-1], 'provider-id')
                         stdout = json.dumps({'Running': running, 'ExitCode': 0})
                         events.append('inspected')
@@ -55,13 +60,13 @@ class RuntimeNormativeTests(RuntimeFixture):
                     return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
                 with (
-                    patch.object(runtime, 'config', return_value={}),
+                    patch.object(runtime, 'config', return_value=self.plan),
                     patch('capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
                     runtime.up()
 
-                self.assertEqual(events, ['stopped', 'inspected', 'started'])
+                self.assertEqual(events, ['owned', 'admitted', 'stopped', 'inspected', 'started'])
 
     def test_model_uses_the_isolated_cpu_suite_without_a_deployment(self):
         runtime = Runtime('unix:///tmp/fake-docker.sock', '')

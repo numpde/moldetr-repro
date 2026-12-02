@@ -16,11 +16,17 @@ class RuntimeAdversarialTests(RuntimeFixture):
 
                 def run(command, **kwargs):
                     self.assertNotIn('up', command, 'Unconfirmed retirement must block worker replacement')
-                    stdout = json.dumps(state) if 'inspect' in command else 'provider-id\n'
+                    stdout = ''
+                    if 'ps' in command:
+                        stdout = 'provider-id\n'
+                    elif '--format' in command:
+                        stdout = json.dumps(state)
+                    elif 'container' in command:
+                        stdout = json.dumps([self.container()])
                     return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
                 with (
-                    patch.object(runtime, 'config', return_value={}),
+                    patch.object(runtime, 'config', return_value=self.plan),
                     patch('capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
@@ -37,10 +43,11 @@ class RuntimeAdversarialTests(RuntimeFixture):
                     self.assertNotIn('up', command, 'A failed retirement operation must block startup')
                     if operation in command:
                         raise failure
-                    return subprocess.CompletedProcess(command, 0, stdout='provider-id\n')
+                    stdout = 'provider-id\n' if 'ps' in command else json.dumps([self.container()]) if 'container' in command else ''
+                    return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
                 with (
-                    patch.object(runtime, 'config', return_value={}),
+                    patch.object(runtime, 'config', return_value=self.plan),
                     patch('capacity.check'),
                     patch.object(runtime, 'run', side_effect=run),
                 ):
@@ -53,15 +60,17 @@ class RuntimeAdversarialTests(RuntimeFixture):
         runtime = Runtime('unix:///tmp/fake-docker.sock', 'localhost')
 
         with (
-            patch.object(runtime, 'config', return_value={}),
+            patch.object(runtime, 'config', return_value=self.plan),
             patch('capacity.check'),
-            patch.object(runtime, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='first\nsecond\n')) as execute,
+            patch.object(runtime, 'run', side_effect=[subprocess.CompletedProcess([], 0, stdout='first\nsecond\n'), subprocess.CompletedProcess([], 0, stdout=json.dumps([self.container('first'), self.container('second')]))]) as execute,
         ):
             with self.assertRaises(ValueError):
                 runtime.up()
 
-        execute.assert_called_once()
-        self.assertIn('ps', execute.call_args.args[0])
+        commands = [call.args[0] for call in execute.call_args_list]
+        self.assertEqual(len(commands), 2)
+        self.assertIn('ps', commands[0])
+        self.assertEqual(commands[1][-4:], ['container', 'inspect', 'first', 'second'])
 
     def test_model_failure_is_propagated_without_retry_or_checkpoint_removal(self):
         runtime = Runtime('unix:///tmp/fake-docker.sock', '')

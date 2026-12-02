@@ -92,7 +92,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                     await writer.create()
                     await writer.validate()
-                    await writer.write(contents)
+                    for start in range(0, len(contents), 65536):
+                        await writer.write(contents[start:start + 65536])
                     committed = await writer.finish()
                     verified = replace(receipt, name=committed['name'])
 
@@ -103,7 +104,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 async def retire(self):
                     pass
 
-            runner_config = await self.start_runner(role='moldetr-input', source_cache=True)
+            runner_config, runner, scratch = await self.start_runner(role='moldetr-input', source_cache=True)
             session = RunnerSession.from_config(runner_config)
 
             async with settings.open_contribution(
@@ -156,6 +157,9 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(session.retirement.returncode, 0)
             self.assertTrue(session.retirement.scratch_released)
+            self.assertEqual(list(scratch.iterdir()), [])
+            await self.stop_runner(runner)
+            self.assertEqual(runner.returncode, 0)
             self.assertTrue(source.exists(), 'Worker retirement must not delete provider-owned Uploads')
 
     async def start_runner(self, *, role, source_cache):
@@ -213,7 +217,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(runner.poll(), 'SDK runner exited before opening its socket')
                 await asyncio.sleep(.02)
 
-        return dict(role=role, socket=str(socket), lease_file=str(lease), startup_seconds=30, retirement_seconds=30)
+        config = dict(role=role, socket=str(socket), lease_file=str(lease), startup_seconds=30, retirement_seconds=30)
+        return config, runner, scratch
 
     async def stop_runner(self, runner_process):
         if runner_process.poll() is None:
@@ -297,7 +302,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await self.check_input_workflow(settings, amplitudes, axis)
-        runner_config = await self.start_runner(role='moldetr', source_cache=False)
+        runner_config, runner, scratch = await self.start_runner(role='moldetr', source_cache=False)
 
         call = settings.open_process_call(
             runner=runner_config,

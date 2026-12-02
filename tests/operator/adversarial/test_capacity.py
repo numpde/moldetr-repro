@@ -42,6 +42,14 @@ class CapacityPreflightTests(RuntimeFixture):
             self.events.append('config')
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.rendered))
 
+        if '--check-config' in command:
+            self.events.append('admitted')
+            return subprocess.CompletedProcess(command, 0, stdout='')
+
+        if 'image' in command and 'inspect' in command:
+            self.events.append('images')
+            return subprocess.CompletedProcess(command, 0, stdout='')
+
         if 'run' in command:
             image = command[command.index('--entrypoint') + 2]
             self.events.append(image)
@@ -76,7 +84,7 @@ class CapacityPreflightTests(RuntimeFixture):
         del self.rendered['services']['input-worker']
         self.deploy()
 
-        self.assertEqual(self.events, ['config', 'selected-provider:local', 'ps', 'up'])
+        self.assertEqual(self.events, ['config', 'selected-provider:local', 'ps', 'images', 'admitted', 'up'])
         self.assertEqual(len(self.probes), 1)
         command, keywords = self.probes[0]
 
@@ -89,7 +97,7 @@ class CapacityPreflightTests(RuntimeFixture):
     def test_source_guard_uses_actual_images_scratch_and_projection_before_up(self):
         self.deploy()
 
-        self.assertEqual(self.events, ['config', 'selected-provider:local', 'selected-reader:local', 'ps', 'up'])
+        self.assertEqual(self.events, ['config', 'selected-provider:local', 'selected-reader:local', 'ps', 'images', 'admitted', 'up'])
         command, keywords = self.probes[1]
         request = json.loads(keywords['input'])
 
