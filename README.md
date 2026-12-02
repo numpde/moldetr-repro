@@ -76,16 +76,18 @@ make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
 make test/unit DOCKER_CONTEXT=<context>
 ```
 
-Image builds retain UTC date-first directories under `tmp/`, with captured
-inputs, the admitted Bake plan, logs and an `images.json` result. Success records
-the exact loaded Buildx output. Unresolved runs keep their inputs. For these
-dated runs, cleanup protects the latest successful output for each engine/profile,
-unfinished work and declared dependencies. Other completed inputs expire after
-seven days; complete unprotected run directories expire after thirty days.
-Run `make tmp/clean` for cleanup, and `make tmp/timer/install` once to install
-this checkout's daily user timer. Older layouts remain outside this cleanup's
-authority until migrated. Completed build recency orders the profile menu;
-the configured profile list remains authoritative.
+Image builds and dependency operations retain UTC date-first directories under
+`tmp/`, with captured inputs, private logs and their actual output receipts.
+Build results identify the admitted Bake plan and exact loaded Buildx output;
+dependency results retain Wheelhouse responses or the original published lock
+hash. Successful output recency orders the profile menu; the configured choices
+remain authoritative. Unresolved runs keep their inputs. Cleanup protects the
+latest successful output for each operation, engine and profile, unfinished work
+and declared dependencies. Other completed inputs expire after seven days;
+complete unprotected run directories expire after thirty days. Run
+`make tmp/clean` for cleanup, and `make tmp/timer/install` once to install this
+checkout's daily user timer. Older layouts remain outside this cleanup's
+authority until migrated.
 
 `make test/model DOCKER_CONTEXT=<context>` qualifies the built CPU worker with
 the retained checkpoint prepared by `make weights/download` and
