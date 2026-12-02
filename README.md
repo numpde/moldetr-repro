@@ -57,9 +57,10 @@ source, checksum and CC BY 4.0 attribution.
 
 ## Package inputs
 
-The CPU worker pins published `nmr-input` 0.2.3, `provider-core` 0.11.0 and
-`nmr-diagnostics` 0.1.1 through immutable package pages and SHA-256 wheel locks;
-the provider pins the same shared releases.
+The CPU worker and provider pin published `nmr-input`, `provider-core` and
+`nmr-diagnostics` through immutable package pages and SHA-256 wheel locks.
+Their exact versions are recorded in `builds/{provider,worker-cpu}/pyproject.toml`
+and the corresponding `pylock.toml` files.
 
 SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
 file contracts. Native source-cache qualification is retained in
