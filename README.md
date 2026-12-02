@@ -129,8 +129,8 @@ volume with the verified checkpoint and adjacent sanitized marker, and admitted
 shared API/store/outbox and interpreter routes. No production checkpoint or
 model volume is created by this port, no model is downloaded, and CPU policy
 values are the existing local baseline rather than a production capacity claim.
-Tests, builds and live API/model checks remain deferred. Existing providers and
-CUDA work are untouched.
+Production builds and live API/model checks remain deferred. Existing ProArt
+services and CUDA work are untouched.
 
 `deployments/localhost/provider.toml` supplies the local CPU configuration.
 Startup still requires the external API and shared services described below.
@@ -175,9 +175,11 @@ source-cache deadline; unresolved delivery can still exceed the shutdown grace.
 maintained builder holds it shared. Existing containers must match this checkout
 and project. Up also admits the exact selected provider image's mounted API key,
 ordered interpreter keys and static SDK settings before signalling the incumbent.
-This does not enter application resources or load models. Build the updated
-provider image explicitly; tests and image builds for this lifecycle correction
-remain deferred.
+This does not enter application resources or load models. On 2026-12-02, the
+localhost CPU images were built and started on fw's rootless `science` engine,
+and the API accepted the provider's signed Hello. The provider's credential
+mounts are read-only; workers receive no credentials or GPU grants. Automated
+tests and new scientific Jobs remain deferred.
 
 Both actions send SIGTERM to the exact provider and wait for a clean SDK exit
 without forcing it. `make down DEPLOYMENT=localhost DOCKER_CONTEXT=science` then
