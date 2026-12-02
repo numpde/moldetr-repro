@@ -48,6 +48,7 @@ class Build:
     def run(self, arguments, **kwargs):
         if not kwargs.get('capture_output'):
             kwargs.setdefault('stderr', getattr(self, 'operation_stderr', None))
+            kwargs.setdefault('stdout', getattr(self, 'operation_stderr', None))
         try:
             return subprocess.run(arguments, cwd=ROOT, env=self.environment, check=True, **kwargs)
         except subprocess.CalledProcessError as error:
@@ -76,6 +77,10 @@ class Build:
         document = json.loads(self.run(self.docker + ['buildx', 'bake', '-f', 'compose/images.yaml', '--print', target], capture_output=True, text=True).stdout)
 
         return document['target'][target]
+
+    def image(self, service):
+        document = json.loads(self.run(self.docker + ['compose', '-f', 'compose/images.yaml', 'config', '--format', 'json'], capture_output=True, text=True).stdout)
+        return document['services'][service]['image']
 
     def require_image(self, image):
         self.run(self.docker + ['image', 'inspect', image], stdout=subprocess.DEVNULL)

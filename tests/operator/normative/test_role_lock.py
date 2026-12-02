@@ -3,12 +3,13 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import build
-from work import checkout_image_lease, read_record
+from work import checkout_image_lease, read_record, write_record
 
 
 class RoleLockTests(unittest.TestCase):
@@ -73,6 +74,15 @@ class RoleLockTests(unittest.TestCase):
         (run,) = (self.root / 'tmp').glob('*_acquire.in-progress')
         self.assertEqual(build.digest(run / 'inputs/pyproject.toml'), self.checksum)
         self.assertFalse((run / 'result.json').exists())
+
+    def test_child_output_stays_with_the_operation_in_a_private_log(self):
+        self.builder.environment = {}
+        with self.builder.operation('prepare', 'provider') as run:
+            build.Build.run(self.builder, [sys.executable, '-B', '-c', 'import sys; print("child stdout"); print("child stderr", file=sys.stderr)'])
+            write_record(run / 'result.json', {'prepared': []})
+        log = run.with_name(run.name.removesuffix('.in-progress')) / 'logs/operation.log'
+        self.assertEqual(set(log.read_text().splitlines()), {'child stdout', 'child stderr'})
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
     def test_prepare_records_the_exact_wheelhouse_result_and_declared_hash(self):
         self.project.write_text('[project]\ndependencies=[]\n[tool.wheelhouse.sources]\nfixture={wheel="https://example.invalid/fixture.whl",sha256="declared-hash"}\n')
