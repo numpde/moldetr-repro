@@ -3,7 +3,7 @@
 import argparse
 import hashlib
 from pathlib import Path
-from make.bootstrap.acquisition.tools.work import read_record, write_record
+from work import read_record, write_record
 
 
 def prepare(run):

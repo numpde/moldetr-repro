@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Translate an artifact command into the shared acquisition lifecycle.
 set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 endpoint=$1 image=$2 route=$3
 shift 3
 receipt_args=()
@@ -21,7 +21,6 @@ else
     application=("$@")
 fi
 [[ $route != none ]] || route=system
-bundle=$root/make/bootstrap/acquisition
 printf '%s\n' 'Checking acquisition support files' >&2
 python3 -I -S -B "$bundle/acquisition_tool/source_update.py" verify --source-dir "$bundle"
 source "$bundle/acquisition_tool/owner.sh"

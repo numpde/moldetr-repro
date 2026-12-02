@@ -156,7 +156,7 @@ class Build:
 
         return [
             'bash',
-            str(ROOT / 'make/acquisition.sh'),
+            str(ROOT / 'make/bootstrap/acquisition/tools/acquire.sh'),
             self.host,
             image,
             self.proxy,

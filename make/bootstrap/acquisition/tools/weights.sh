@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checkpoint recipes share the same Compose project, volume and selected engine.
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/bootstrap/acquisition/tools/operator.sh" "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$(dirname -- "${BASH_SOURCE[0]}")/operator.sh" "$1"
 
 weights_compose() {
     "${docker[@]}" compose --project-directory "$operator_root" --env-file /dev/null \
@@ -48,13 +48,13 @@ weights_download() (
         --engine "$docker_host" --revision "$revision" --output weights.json)
     weights_compose config --format json > "$run/inputs/compose.json"
     "${docker[@]}" buildx bake -f "$operator_root/compose/images.yaml" --print provider > "$run/inputs/bake.json"
-    image=$(PYTHONPATH="$operator_root" python3 -B -m make.weights "$run")
+    image=$(python3 -B "$bundle/tools/weights.py" "$run")
     source "$bundle/tools/inference_native.sh"
     inference_retirement_confirmed=false
     # Cancellation from here may precede dispatch; no receipt means uncertainty, not live work.
     active=true
     controller_native 'download checkpoint artifacts' untimed stdio \
-        bash "$operator_root/make/acquisition.sh" "$docker_host" "$image" "$route" \
+        bash "$bundle/tools/acquire.sh" "$docker_host" "$image" "$route" \
         --retired-receipt "$run/inputs/retired" --compose "$run/inputs/worker.json" \
         worker-online "${IMAGE_NAMESPACE}-weights-writer" > "$run/logs/download.log" 2>&1 || status=$?
     exit "$status"

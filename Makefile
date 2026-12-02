@@ -41,7 +41,7 @@ upstream/init: ## Initialize the pinned upstream submodule with a shallow checko
 
 # Shared shell behavior stays in shell files; Make only passes literal inputs.
 override operator_inputs := source "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/operator.sh" "$(REPOSITORY_ROOT)"
-override weights_inputs := source "$(REPOSITORY_ROOT)/make/weights.sh"
+override weights_inputs := source "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/weights.sh" "$(REPOSITORY_ROOT)"
 
 .PHONY: images/pull
 images/pull: ## Pull pinned Python bases and checkpoint downloader; requires DOCKER_CONTEXT.

@@ -10,16 +10,15 @@ import tempfile
 import time
 import unittest
 
-from make import weights
 from make.bootstrap.acquisition.tools.work import read_record
 
-ROOT = Path(weights.__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 class WeightRunTests(unittest.TestCase):
     def fixture(self, directory, outcome):
         root = Path(directory)
-        for name in ('Makefile', 'project.mk', 'make/model.mk', 'make/weights.sh', 'make/weights.py',
+        for name in ('Makefile', 'project.mk', 'make/model.mk', 'make/bootstrap/acquisition/tools/weights.sh', 'make/bootstrap/acquisition/tools/weights.py',
                      'make/bootstrap/acquisition/tools/operator.sh',
                      'make/bootstrap/acquisition/tools/work.py',
                      'make/bootstrap/acquisition/tools/inference_native.sh'):
@@ -56,7 +55,7 @@ compose) printf "%s\\n" '''\
                           + repr(json.dumps(config) if outcome != 'setup-failure' else 'invalid') + ';;\n'\
                           + 'buildx) printf "%s\\n" ' + repr(json.dumps(bake)) + ';;\nesac\n')
         docker.chmod(0o755)
-        acquisition = root / 'make/acquisition.sh'
+        acquisition = root / 'make/bootstrap/acquisition/tools/acquire.sh'
         acquisition.write_text('''set -eu
 [[ $1 == unix:///fixture.sock && $2 == python:pinned && $3 == system && $4 == --retired-receipt ]]
 [[ $6 == --compose && $8 == worker-online && $9 == "$EXPECTED_NAMESPACE-weights-writer" ]]
@@ -80,7 +79,7 @@ esac
                    TEST_OUTCOME=outcome, TEST_RELEASE=str(root / 'release'),
                    EXPECTED_NAMESPACE='fixture', EXPECT_INITIALIZED='no')
         command = ['bash', '-eu', '-o', 'pipefail', '-c',
-                   'source "$1/make/weights.sh"; docker=(docker); docker_host=unix:///fixture.sock; IMAGE_NAMESPACE=fixture; trap "wait; exit 143" TERM; weights_download system',
+                   'source "$1/make/bootstrap/acquisition/tools/weights.sh" "$1"; docker=(docker); docker_host=unix:///fixture.sock; IMAGE_NAMESPACE=fixture; trap "wait; exit 143" TERM; weights_download system',
                    'bash', str(root)]
         return root, command, env
 
@@ -106,7 +105,8 @@ esac
             root = Path(directory)
             owner = root / 'make/bootstrap/acquisition/acquisition_tool'
             owner.mkdir(parents=True)
-            shutil.copyfile(ROOT / 'make/acquisition.sh', root / 'make/acquisition.sh')
+            (owner.parent / 'tools').mkdir()
+            shutil.copyfile(ROOT / 'make/bootstrap/acquisition/tools/acquire.sh', root / 'make/bootstrap/acquisition/tools/acquire.sh')
             (owner / 'source_update.py').write_text('')
             (owner / 'owner.sh').write_text('''acquisition_scope() {
     printf '%s\\0' "$@" > "$TEST_SCOPE"
@@ -114,7 +114,7 @@ esac
 ''')
             output = root / 'scope'
             env = dict(os.environ, TEST_SCOPE=str(output))
-            base = ['bash', str(root / 'make/acquisition.sh'), 'unix:///fixture.sock', 'python:pinned', 'system']
+            base = ['bash', str(root / 'make/bootstrap/acquisition/tools/acquire.sh'), 'unix:///fixture.sock', 'python:pinned', 'system']
             for receipt in ([], ['--retired-receipt', str(root / 'retired')]):
                 result = subprocess.run(base + receipt + ['--compose', 'grant.json', 'worker-online', 'writer'],
                                         env=env, capture_output=True, text=True, timeout=5)
