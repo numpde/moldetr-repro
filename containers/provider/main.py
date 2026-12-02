@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from functools import partial
 from hashlib import sha256
 import logging
 import pathlib
@@ -27,13 +28,13 @@ else:
     from interpreter import load_interpreter_settings
 
 
-def new_hello_retry_policy(_api):
-    """Stop on the original Hello failure after its exchange retires."""
-
-    def reject(failure):
+def new_hello_retry_policy(api, *, retry_seconds):
+    """Pace only SDK-authorized fresh announcements after settled failures."""
+    def retry(failure):
+        if api.can_refresh_hello(failure):
+            return retry_seconds
         raise failure
-
-    return reject
+    return retry
 
 
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
@@ -43,7 +44,11 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     about = pathlib.Path(__file__).with_name("about")
     provider_description = (about / "provider.md").read_text(encoding="utf-8").strip()
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
-    generation = sha256(configuration + b"\0" + provider_description.encode() + b"\0" + offering_description.encode()).hexdigest()
+
+    generation = sha256(
+        configuration + b"\0" + provider_description.encode() + b"\0" + offering_description.encode()
+    ).hexdigest()
+
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
     interpreter_settings = load_interpreter_settings(deployment["interpreter"])
     policy = JobServicePolicy(**deployment["service"]["policy"])
@@ -64,18 +69,23 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     allowed_job_states = frozenset(deployment["service"]["allowed_job_states"])
     delivery_retry = deployment["service"]["delivery_retry"]
     maximum_preparations = deployment["service"]["maximum_preparations"]
+
     require_execution_settings(
-        allowed_job_states=allowed_job_states, poll_seconds=policy.observation_seconds,
+        allowed_job_states=allowed_job_states,
+        poll_seconds=policy.observation_seconds,
         task_settle_seconds=policy.settle_seconds,
     )
+
     require_delivery_retry_settings(delivery_retry["initial_seconds"], delivery_retry["max_seconds"])
     require_type(maximum_preparations, int)
     require_positive_number(maximum_preparations)
 
     offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
+
     # Validate the exact announcement before model entry, using the same SDK
     # serializer as publication; discard bytes rather than retain another body.
     hello_body(display_name=DISPLAY_NAME, description=provider_description, analysis_offerings=(offering,))
+
     lifetime = ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"]))
     application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings)
 
@@ -108,7 +118,9 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
             delivery_retry_max_seconds=delivery_retry["max_seconds"],
             observation_recovery=observation_recovery,
             condition_recovery=condition_recovery,
-            new_hello_retry_policy=new_hello_retry_policy,
+            new_hello_retry_policy=partial(
+                new_hello_retry_policy, retry_seconds=observation_recovery.backoff_max_seconds,
+            ),
             on_hello_accepted=None,
             pre_start_delay_seconds=pre_start_delay_seconds,
             diagnostic_secrets=interpreter_settings.diagnostic_secrets,
