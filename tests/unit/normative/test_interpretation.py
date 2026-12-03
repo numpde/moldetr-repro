@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from types import SimpleNamespace
+from provider_core.diagnostic_reporting import ReportingSettings
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -70,6 +71,7 @@ class InputInterpretationTests(JobInputCase):
             not_after=time.monotonic() + 30,
             maximum_feedback_bytes=262144,
             diagnostic_secrets=(),
+            reporting=ReportingSettings.load(),
             require_execution=self.require_execution,
         )
 
@@ -94,6 +96,7 @@ class InputInterpretationTests(JobInputCase):
             not_after=time.monotonic() + 30,
             maximum_feedback_bytes=262144,
             diagnostic_secrets=(),
+            reporting=ReportingSettings.load(),
             require_execution=self.require_execution,
         )
 
@@ -129,5 +132,6 @@ class InputInterpretationTests(JobInputCase):
             not_after=time.monotonic() + 30,
             maximum_feedback_bytes=1,
             diagnostic_secrets=(),
+            reporting=ReportingSettings.load(),
             require_execution=self.require_execution,
         )

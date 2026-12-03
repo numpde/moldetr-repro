@@ -4,7 +4,6 @@ import argparse
 import asyncio
 from functools import partial
 from hashlib import sha256
-import logging
 import pathlib
 import tomllib
 
@@ -19,7 +18,8 @@ from provider_core.job_service import JobOffering, JobService, JobServicePolicy,
 from provider_core.lifetime import ProviderLifetime
 from provider_core.ownership import LiveAttemptLimits
 from provider_core.shared_grants import SharedGrants
-from provider_core.diagnostic_reporting import configure_diagnostics
+from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.diagnostic_text import configure_logging
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
@@ -38,18 +38,15 @@ def new_hello_retry_policy(api, *, retry_seconds):
 
 
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
-    """Apply deployment logging and disclosure settings before serving Jobs.
-
-    Configuration-only checks also install these process settings, but do not
-    start model resources or make provider API requests.
-    """
+    """Check the deployment and prepare to read fresh settings for later work."""
+    config = config.absolute()
     configuration = config.read_bytes()
     deployment = tomllib.loads(configuration.decode())
-    logging.basicConfig(
-        level=deployment["logging"]["level"],
-        format="%(asctime)s %(levelname)s %(name)s pid=%(process)d %(message)s",
-        force=True,
-    )
+    # Set up logging once for this provider process. All Attempts share this
+    # logger: changing its level or handlers for a new Attempt would also change
+    # logging for Attempts that are still running.
+    configure_logging(ReportingSettings.from_config(deployment).logging_level_name)
+    load_reporting = partial(ReportingSettings.load, config)
     about = pathlib.Path(__file__).with_name("about")
     provider_description = (about / "provider.md").read_text(encoding="utf-8").strip()
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
@@ -65,7 +62,6 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         "policy": interpreter_configuration["policy"],
         "transport": interpreter_configuration["transport"],
     })
-    configure_diagnostics(deployment["diagnostics"], diagnostic_secrets=interpreter_settings.diagnostic_secrets)
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(
@@ -102,7 +98,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     hello_body(display_name=DISPLAY_NAME, description=provider_description, analysis_offerings=(offering,))
 
     lifetime = ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"]))
-    application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings)
+    application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings, load_reporting=load_reporting)
 
     def new_service(resources, *, stopping):
         (provider, new_session, pre_start_delay_seconds) = resources
@@ -139,6 +135,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
             on_hello_accepted=None,
             pre_start_delay_seconds=pre_start_delay_seconds,
             diagnostic_secrets=interpreter_settings.diagnostic_secrets,
+            load_reporting=load_reporting,
         )
 
     if check_config:
@@ -151,6 +148,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         resources=application,
         new_service=new_service,
         diagnostic_secrets=interpreter_settings.diagnostic_secrets,
+        load_reporting=load_reporting,
     )
 
 

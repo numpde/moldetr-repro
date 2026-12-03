@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from provider_core.model_feedback import feedback_document
+from provider_core.diagnostic_reporting import ReportingSettings
 
 from application import Session
 from job_input_fixtures import JobInputCase
@@ -26,7 +27,7 @@ class ApplicationCase(JobInputCase):
             return self.participation
 
         @asynccontextmanager
-        async def new_input(job_ref):
+        async def new_input(job_ref, *, reporting):
             self.assertEqual(job_ref, self.uploads.job_ref)
             self.events.append('input_enter')
 
@@ -58,10 +59,11 @@ class ApplicationCase(JobInputCase):
 
         self.application = Session(
             SimpleNamespace(batches=SimpleNamespace(prepare=AsyncMock(side_effect=reserve))),
-            new_interpreter=lambda: self.interpreter,
+            new_interpreter=lambda **settings: self.interpreter,
             new_input=new_input,
             diagnostic_secrets=(),
             maximum_feedback_bytes=262144,
+            load_reporting=ReportingSettings.load,
         )
 
         self.addAsyncCleanup(self.application.retire)

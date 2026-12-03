@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved
+from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.interpreter import InterpretationFailed
 from nmr_diagnostics import DiagnosticError, snapshot
 from application import FailureCode
@@ -70,7 +71,7 @@ class ApplicationRefusalTests(ApplicationCase):
                 raise RuntimeError(f'Fixture phase revoked during reader startup: {admitted=}')
 
         @asynccontextmanager
-        async def started_reader(job_ref):
+        async def started_reader(job_ref, *, reporting):
             nonlocal admitted
             admitted = False
 
@@ -128,7 +129,7 @@ class ApplicationRefusalTests(ApplicationCase):
             patch('application.RunnerSession.from_config', return_value=runner),
             patch('application.https_settings'),
         ):
-            async with open_application(deployment, clients=clients, interpreter_settings=interpreter_settings) as (_, new_session, _pre_start_delay):
+            async with open_application(deployment, clients=clients, interpreter_settings=interpreter_settings, load_reporting=ReportingSettings.load) as (_, new_session, _pre_start_delay):
                 session = new_session()
 
                 try:

@@ -21,7 +21,7 @@ class Provider:
     batches: BatchCall
 
 
-def open_provider(deployment: dict) -> AbstractAsyncContextManager[Provider]:
+def open_provider(deployment: dict, *, load_reporting=None) -> AbstractAsyncContextManager[Provider]:
     """Configure the offering now; entering the returned scope starts the model."""
 
     execution = ExecutionSettings(deployment["execution"])
@@ -32,6 +32,7 @@ def open_provider(deployment: dict) -> AbstractAsyncContextManager[Provider]:
         constructor=construct,
         startup=deployment["model"],
         method=inference_method,
+        load_reporting=load_reporting,
     )
 
     policy = BatchPolicy(**deployment["batch"])

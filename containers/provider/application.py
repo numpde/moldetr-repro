@@ -67,7 +67,11 @@ class PredictionReport:
 class Session:
     """Own one Attempt's interpretation and participation in the shared batch."""
 
-    def __init__(self, provider, *, new_interpreter, new_input, diagnostic_secrets, maximum_feedback_bytes):
+    def __init__(self, provider, *, new_interpreter, new_input, diagnostic_secrets, maximum_feedback_bytes, load_reporting):
+        # Read current settings for this Attempt. Its interpreter, input worker
+        # and failure reports use the same copy until it finishes. Logging is
+        # set up separately for the whole provider process.
+        self.reporting = load_reporting()
         self.provider = provider
         self.new_interpreter = new_interpreter
         self.new_input = new_input
@@ -86,11 +90,11 @@ class Session:
 
         with failures.capture():
             report_condition.require_execution()
-            (self.inputs, not_after) = await self.resources.enter_async_context(self.new_input(instructions.job_ref))
+            (self.inputs, not_after) = await self.resources.enter_async_context(self.new_input(instructions.job_ref, reporting=self.reporting))
 
             report_condition.require_execution()
             await self.inputs.open()
-            self.interpreter = self.new_interpreter()
+            self.interpreter = self.new_interpreter(reporting=self.reporting)
 
             self.supplied = await interpret(
                 self.interpreter,
@@ -100,6 +104,7 @@ class Session:
                 maximum_feedback_bytes=self.maximum_feedback_bytes,
                 diagnostic_secrets=self.diagnostic_secrets,
                 require_execution=report_condition.require_execution,
+                reporting=self.reporting,
             )
 
         with failures.capture():
@@ -112,6 +117,8 @@ class Session:
                 code=FailureCode.INTERPRETATION_FAILED,
                 message='The interpreter did not establish one complete, calibrated MolDeTr input.',
                 error=error,
+                reporting=self.reporting,
+                diagnostic_secrets=self.diagnostic_secrets,
             )
 
         report_condition.require_execution()
@@ -144,6 +151,8 @@ class Session:
                     code=FailureCode.MODEL_FAILED,
                     message='MolDeTr could not complete this input.',
                     error=prediction.diagnostic,
+                    reporting=self.reporting,
+                    diagnostic_secrets=self.diagnostic_secrets,
                 )
 
         codec = JsonDataclassCodec(format='moldetr.prediction_report.v1', value_type=PredictionReport)
@@ -198,9 +207,9 @@ def source_capacity(deployment):
     }
 
 
-def open_application(deployment, *, clients, interpreter_settings):
+def open_application(deployment, *, clients, interpreter_settings, load_reporting):
     """Capture explicit input policy before opening the provider lifetime."""
-    configured_provider = open_provider(deployment)
+    configured_provider = open_provider(deployment, load_reporting=load_reporting)
     required_preparations = 1
     maximum_preparations = deployment['service']['maximum_preparations']
 
@@ -225,11 +234,11 @@ def open_application(deployment, *, clients, interpreter_settings):
         store_http = replace(store_http, proxy_socket=deployment['upload_store']['proxy_socket'])
 
     @asynccontextmanager
-    async def new_input(job_ref):
+    async def new_input(job_ref, *, reporting):
         session = RunnerSession.from_config(deployment['input_runner'])
 
         try:
-            host = reader_settings.create_host(process_session=session)
+            host = reader_settings.create_host(process_session=session, load_reporting=lambda: reporting)
         except BaseException:
             session.close()
 
@@ -276,6 +285,7 @@ def open_application(deployment, *, clients, interpreter_settings):
                     new_input=new_input,
                     diagnostic_secrets=interpreter_settings.diagnostic_secrets,
                     maximum_feedback_bytes=policy['maximum_feedback_bytes'],
+                    load_reporting=load_reporting,
                 ),
                 lambda: min(service.retry_seconds for service in interpreter_settings.services),
             )

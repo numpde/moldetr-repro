@@ -32,6 +32,8 @@ class ProviderInterpreterConfigurationTests(unittest.IsolatedAsyncioTestCase):
                 )
 
             deployment = {
+                "logging": {"level": "INFO"},
+                "diagnostics": {"operator": ["public", "operator"], "job": ["public"], "model": ["public"]},
                 "api": {},
                 "shared": {"project": "test-delivery", "gid": 1000},
                 "interpreter": {
@@ -77,7 +79,7 @@ class ProviderInterpreterConfigurationTests(unittest.IsolatedAsyncioTestCase):
                 observed_endpoints.append(endpoints)
                 return endpoints
 
-            def open_application(_deployment, *, clients, interpreter_settings):
+            def open_application(_deployment, *, clients, interpreter_settings, load_reporting):
                 self.assertIsNotNone(clients)
                 observed_settings.append(interpreter_settings)
                 return object()

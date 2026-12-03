@@ -1,6 +1,7 @@
 """Operational faults and expired model windows do not invite new preparation."""
 
 from types import SimpleNamespace
+from provider_core.diagnostic_reporting import ReportingSettings
 import time
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -34,6 +35,7 @@ class InputInterpretationRefusalTests(JobInputCase):
                 not_after=time.monotonic() + 30,
                 maximum_feedback_bytes=262144,
                 diagnostic_secrets=(),
+                reporting=ReportingSettings.load(),
                 require_execution=self.require_execution,
             )
 
@@ -53,6 +55,7 @@ class InputInterpretationRefusalTests(JobInputCase):
                 not_after=time.monotonic() + 30,
                 maximum_feedback_bytes=262144,
                 diagnostic_secrets=(),
+                reporting=ReportingSettings.load(),
                 require_execution=self.require_execution,
             )
 
@@ -68,6 +71,7 @@ class InputInterpretationRefusalTests(JobInputCase):
                 not_after=time.monotonic() + 30,
                 maximum_feedback_bytes=262144,
                 diagnostic_secrets=(),
+                reporting=ReportingSettings.load(),
                 require_execution=self.require_execution,
             )
 

@@ -6,7 +6,7 @@
 # normal activity, or DEBUG for detailed debugging. Required failure reports
 # are emitted independently of this threshold.
 [logging]
-level = "INFO"
+level = "DEBUG"
 
 # Choose which details may appear in operator logs and in Job-visible errors.
 # public: facts suitable for any reader.

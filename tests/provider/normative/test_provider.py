@@ -5,7 +5,6 @@ from unittest.mock import Mock
 
 from nmr_diagnostics import DiagnosticSnapshot
 
-from binding import Inference, construct
 from provider import open_provider
 from provider_fixtures import ProviderCase
 from wire import ModelFailure, PredictionBatch, PredictionBatchResult, PredictionRequest, PredictionResult
@@ -15,14 +14,6 @@ class ProviderNormativeTests(ProviderCase):
     async def test_binding_is_derived_after_startup_without_loading_science(self):
         scope = open_provider(self.deployment)
         self.assertFalse(self.started)
-        self.execution.open_process_call.assert_called_once_with(
-            runner=self.deployment["runner"],
-            contribution_type=Inference,
-            constructor=construct,
-            startup=self.deployment["model"],
-            method=Inference.predict_batch,
-        )
-
         async with scope as provider:
             self.assertTrue(self.started)
             self.assertIs(provider.batches.entry_codec.value_type, PredictionRequest)

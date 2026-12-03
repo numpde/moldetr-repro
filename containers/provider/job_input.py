@@ -283,7 +283,7 @@ class InterpretationProblem:
     explanation: str
 
 
-async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_bytes, diagnostic_secrets, require_execution):
+async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_bytes, diagnostic_secrets, require_execution, reporting):
     """Use SDK turns and typed tools to establish one calibrated input.
 
     The caller owns the opened JobInput and interpreter lifetimes. Only a
@@ -325,7 +325,7 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
         try:
             proposal = definitions[name].decode(name=name, arguments=arguments)
         except PayloadRejected as error:
-            raise ToolRejected(error) from error
+            raise ToolRejected(error, diagnostic_secrets=diagnostic_secrets) from error
 
         match proposal:
             case InterpretationProblem():
@@ -365,12 +365,13 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
             uploads=inputs.members,
             maximum_bytes=maximum_feedback_bytes,
             secrets=diagnostic_secrets,
+            reporting=reporting,
         )
 
         try:
             return ToolReply(feedback.encode(codec=codec, value=observation, sources=tuple(sources), diagnostics=tuple(diagnostics)))
         except ModelFeedbackBudgetExceeded as error:
-            raise ToolRejected(error) from error
+            raise ToolRejected(error, diagnostic_secrets=diagnostic_secrets) from error
 
     require_execution()
 
