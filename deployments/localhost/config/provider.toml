@@ -199,4 +199,4 @@ retain_history_up_to_records = 16
 retirement_seconds = 10
 request_bytes = 65536
 response_bytes = 32768
-proxy_socket = "/run/interpreter/proxy.sock"
+proxy_socket = "/run/nmr-api-proxy/proxy.sock"
