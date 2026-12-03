@@ -44,11 +44,6 @@ services:
     extends:
       file: compose/input.yaml
       service: input-worker
-  interpreter-proxy:
-    cpus: 0.5
-    mem_limit: 128m
-    memswap_limit: 128m
-    pids_limit: 32
 configs:
   localhost_api_ca:
     file: secrets/localhost/api-ca.pem

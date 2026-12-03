@@ -35,18 +35,6 @@ services:
     extends:
       file: compose/input.yaml
       service: input-worker
-  interpreter-proxy:
-    # Match the existing production interpreter route's host resolver grant.
-    configs:
-    - source: interpreter_dns
-      target: /run/systemd/resolve/resolv.conf
-    cpus: 0.5
-    mem_limit: 128m
-    memswap_limit: 128m
-    pids_limit: 32
-configs:
-  interpreter_dns:
-    file: /run/systemd/resolve/resolv.conf
 volumes:
   input-runner: {}
   api-proxy:
