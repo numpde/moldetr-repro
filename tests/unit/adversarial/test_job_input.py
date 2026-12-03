@@ -2,6 +2,7 @@
 
 import time
 from dataclasses import replace
+from itertools import count
 from unittest.mock import patch
 
 from provider_core.conversation import ToolRejected
@@ -13,11 +14,21 @@ from nmr_input.refs import SourceRef
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
 
 from job_input import JobInput, SelectionEvidence
-from job_input_fixtures import AcquiredSources, JobInputCase
+from job_input_fixtures import AcquiredSources, JobInputCase, acknowledged_job
 from input_fixtures import spectrum_bytes
 
 
 class JobInputAdversarialTests(JobInputCase):
+    async def test_foreign_job_cannot_admit_input_diagnostics_or_open_analysis(self):
+        with patch('job_input.AnalysisCalls') as calls:
+            with self.assertRaisesRegex(ValueError, 'another Job'):
+                JobInput(
+                    acknowledged=acknowledged_job('job:foreign'), reporting=self.reporting,
+                    diagnostic_secrets=(), uploads=self.uploads, host=self.host,
+                    contribution=self.contribution, operation_policy=self.policy,
+                    retirement_seconds=5, expires_at=time.monotonic() + 60,
+                )
+        calls.assert_not_called()
     async def assert_foreign_inventory_refused(self, *, issue):
         second = replace(self.uploads.member, upload_ref='upload:second')
         self.uploads.additional_members = (second,)
@@ -37,6 +48,8 @@ class JobInputAdversarialTests(JobInputCase):
                 with self.assertRaisesRegex(ValueRejected, 'source references include another Upload'):
                     await self.inspect_source()
 
+            self.assertEqual((), self.inputs.input_diagnostics)
+
             with self.assertRaisesRegex(ValueRejected, 'source references include another Upload'):
                 await self.select()
 
@@ -51,6 +64,9 @@ class JobInputAdversarialTests(JobInputCase):
         uploads = AcquiredSources()
 
         inputs = JobInput(
+            acknowledged=self.acknowledged,
+            reporting=self.reporting,
+            diagnostic_secrets=(),
             uploads=uploads,
             host=self.host,
             contribution=self.contribution,
@@ -101,12 +117,15 @@ class JobInputAdversarialTests(JobInputCase):
     async def test_membership_change_invalidates_old_choices_until_reinspection(self):
         selection = await self.select()
         self.uploads.member = replace(self.uploads.member, description='changed instructions')
+        original_diagnostics = self.inputs.input_diagnostics
 
         with self.assertRaisesRegex(ToolRejected, 'Uploads changed'):
             await self.prepare_input(selection)
 
         with self.assertRaisesRegex(ToolRejected, 'Inspect the representation'):
             await self.prepare_input(selection)
+
+        self.assertIs(original_diagnostics, self.inputs.input_diagnostics)
 
         selection = await self.select()
 
@@ -137,6 +156,9 @@ class JobInputAdversarialTests(JobInputCase):
         uploads = AcquiredSources()
 
         inputs = JobInput(
+            acknowledged=self.acknowledged,
+            reporting=self.reporting,
+            diagnostic_secrets=(),
             uploads=uploads,
             host=self.host,
             contribution=self.contribution,
@@ -158,14 +180,13 @@ class JobInputAdversarialTests(JobInputCase):
         self.assertFalse(self.host.retiring)
 
     async def test_permission_is_rechecked_after_acquisition_before_dispatch(self):
-        checks = 0
+        checks = count(1)
 
         def require_execution():
-            nonlocal checks
-            checks += 1
+            check_number = next(checks)
 
-            if not (checks != 3):
-                raise RuntimeError(f'Job cancelled at permission check {checks=}')
+            if not (check_number != 3):
+                raise RuntimeError(f'Job cancelled at permission check {check_number=}')
 
         with self.assertRaisesRegex(RuntimeError, 'Job cancelled') as held:
             await self.inputs.inspect_source('upload:fixture', require_execution=require_execution)

@@ -22,6 +22,9 @@ from provider_core.conversation import ToolRejected
 from provider_core.failure_collection import FailureCollector
 from provider_core.hosting import StartDeadlineExpired
 from provider_core.analysis_calls import AnalysisCalls
+from provider_core.attempt_record import AcknowledgedAttempt
+from provider_core.diagnostic_reporting import AttemptDiagnostic, ReportingSettings
+from provider_core.type_requirements import require_type
 from provider_core.uploads import UploadInputRejected
 from provider_core.upload_workspace import UploadWorkspace
 from provider_core.validation.errors import ValueRejected
@@ -58,15 +61,28 @@ class JobInput:
     def __init__(
         self,
         *,
+        acknowledged: AcknowledgedAttempt,
+        reporting: ReportingSettings,
+        diagnostic_secrets: tuple[str, ...],
         uploads,
         host,
         contribution,
         operation_policy,
         retirement_seconds,
         expires_at
-    ):
+    ) -> None:
+        require_type(acknowledged, AcknowledgedAttempt)
+        require_type(reporting, ReportingSettings)
+
+        if not (uploads.job_ref == acknowledged.start.input.job_ref):
+            raise ValueError('Cannot bind input diagnostics: the Upload owner belongs to another Job.')
+
+        self.acknowledged = acknowledged
+        self.reporting = reporting
+        self.diagnostic_secrets = diagnostic_secrets
+        self._input_diagnostics: tuple[AttemptDiagnostic, ...] = ()
         self.uploads = uploads
-        self.calls = AnalysisCalls(host=host, contribution=contribution, operation_policy=operation_policy)
+        self.calls = AnalysisCalls(host=host, contribution=contribution, operation_policy=operation_policy, reporting=reporting)
 
         self.workspace = UploadWorkspace(
             self.calls.source_workspace(expires_at=expires_at),
@@ -107,6 +123,11 @@ class JobInput:
     @property
     def members(self):
         return self.workspace.membership
+
+    @property
+    def input_diagnostics(self) -> tuple[AttemptDiagnostic, ...]:
+        """Retain admitted input failures after their source readers retire."""
+        return self._input_diagnostics
 
     def _require_open(self):
         self.workspace.require_available()
@@ -218,8 +239,14 @@ class JobInput:
 
             match prepared.outcome:
                 case DiagnosticSnapshot() as diagnostic:
-                    # A worker snapshot grants no source or input disclosure authority.
-                    raise ToolRejected(diagnostic)
+                    # The refreshed membership and inspected representation select
+                    # the exact current-Job sources consumed by this worker call.
+                    source = AttemptDiagnostic(
+                        self.acknowledged, diagnostic, reporting=self.reporting,
+                        diagnostic_secrets=self.diagnostic_secrets,
+                    )
+                    self._input_diagnostics += (source,)
+                    raise source.tool_rejection(self.acknowledged)
                 case PreparedInput() as prepared_input:
                     prepared_input.provenance['selection_evidence'] = asdict(evidence)
 

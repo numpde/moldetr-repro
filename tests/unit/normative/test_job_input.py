@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 
 from provider_core.conversation import ToolRejected
+from nmr_diagnostics import render
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
 from unittest.mock import patch
 
@@ -56,7 +57,26 @@ class JobInputNormativeTests(JobInputCase):
             await self.prepare_input(replace(selection, frequency_mhz=-9876.))
 
         self.assertNotIn('-9876', str(rejected.exception))
-        self.assertEqual(rejected.exception.input_origins, frozenset())
+        source, = self.inputs.input_diagnostics
+        self.assertEqual(rejected.exception.input_origins, frozenset({source.failure_snapshot.origin}))
+        feedback = render(rejected.exception.retained_diagnostic(), allowed=self.reporting.diagnostic_categories.model_categories, origins=rejected.exception.input_origins)
+        self.assertIn('-9876', feedback)
 
         await self.prepare_input(selection)
         self.assertIs(self.inputs.calls, calls)
+
+    async def test_worker_coverage_bounds_survive_correction_and_reader_retirement(self):
+        selection = await self.select()
+        with self.assertRaises(ToolRejected) as rejected:
+            await self.prepare_input(replace(selection, ppm_left=4.))
+        source, = self.inputs.input_diagnostics
+        feedback = render(rejected.exception.retained_diagnostic(), allowed=self.reporting.diagnostic_categories.model_categories, origins=rejected.exception.input_origins)
+        await self.inputs.retire()
+        terminal = source.job_text(self.acknowledged, outcome_summary='Cannot prepare the selected region.')
+        for surface in (feedback, terminal):
+            self.assertIn('source_ppm_left=3.0', surface)
+            self.assertIn('source_ppm_right=0.0', surface)
+            self.assertIn('ppm_left=4.0', surface)
+            self.assertNotIn('unsupported value', surface)
+        self.assertFalse(self.directory.exists())
+        self.assertIs(source, self.inputs.input_diagnostics[0])

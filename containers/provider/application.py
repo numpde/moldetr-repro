@@ -97,15 +97,14 @@ class Session:
         self.prepared = None
         self.participation = None
 
-    async def prepare(self, acknowledged, instructions, *, report_condition):
-        """Resolve Upload evidence, retire readers, then reserve prediction work."""
-        failures = FailureCollector(message='MolDeTr input preparation and retirement failed')
+    async def prepare(self, acknowledged, instructions, *, report_condition) -> PreparedAnalysis | AnalysisFailure:
+        """Return known input failures; settle successful input before prediction."""
 
-        with failures.capture():
+        try:
             report_condition.require_execution()
 
             (self.inputs, not_after) = await self.resources.enter_async_context(
-                self.new_input(instructions.job_ref, reporting=self.reporting)
+                self.new_input(acknowledged, reporting=self.reporting)
             )
 
             report_condition.require_execution()
@@ -123,20 +122,19 @@ class Session:
                 reporting=self.reporting,
             )
 
-        with failures.capture():
-            await self._retire_input()
-
-        try:
-            failures.raise_if_any()
         except (InterpretationFailed, InterpretationInputRejected) as error:
+            # SDK execution retains this known outcome while it retires the
+            # same Session; cleanup failure must not erase the diagnosis.
             return AnalysisFailure(
                 code=FailureCode.INTERPRETATION_FAILED,
                 message='The interpreter did not establish one complete, calibrated MolDeTr input.',
                 error=error,
                 reporting=self.reporting,
                 diagnostic_secrets=self.diagnostic_secrets,
+                input_diagnostics=() if self.inputs is None else self.inputs.input_diagnostics,
             )
 
+        await self._retire_input()
         report_condition.require_execution()
         self.participation = await self.provider.batches.prepare(self.supplied.prediction_input)
 
@@ -256,7 +254,8 @@ def open_application(deployment, *, clients, interpreter_settings, load_reportin
         store_http = replace(store_http, proxy_socket=deployment['upload_store']['proxy_socket'])
 
     @asynccontextmanager
-    async def new_input(job_ref, *, reporting):
+    async def new_input(acknowledged, *, reporting):
+        job_ref = acknowledged.start.input.job_ref
         session = RunnerSession.from_config(deployment['input_runner'])
 
         try:
@@ -292,6 +291,9 @@ def open_application(deployment, *, clients, interpreter_settings, load_reportin
             expires_at = asyncio.get_running_loop().time() + policy['cache_seconds']
 
             inputs = JobInput(
+                acknowledged=acknowledged,
+                reporting=reporting,
+                diagnostic_secrets=interpreter_settings.diagnostic_secrets,
                 uploads=uploads,
                 host=host,
                 contribution=contribution,

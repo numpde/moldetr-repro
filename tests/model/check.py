@@ -25,6 +25,8 @@ from nmr_diagnostics import render
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 from job_input import JobInput, SelectionEvidence
 from input_check import NativeInputExpiryTests
+from job_input_fixtures import acknowledged_job
+from provider_core.diagnostic_reporting import ReportingSettings
 
 from provider_core.batch_call import BatchCall, BatchPolicy
 from provider_core.execution_setup import ExecutionSettings
@@ -114,6 +116,9 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 process_session=session,
             ) as (host, hosted):
                 inputs = JobInput(
+                    acknowledged=acknowledged_job(receipt.job_ref),
+                    reporting=ReportingSettings(),
+                    diagnostic_secrets=(),
                     uploads=FixtureAcquisition(),
                     host=host,
                     contribution=hosted,

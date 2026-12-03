@@ -59,6 +59,18 @@ class InputPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'fully covered region'):
             self.prepare(specimen([0., 1., 2., 3.], [1., 0., 2., 0.]), left=4.)
 
+    def test_coverage_diagnostic_has_builtin_numeric_source_bounds(self):
+        from nmr_diagnostics import render, snapshot, Sensitivity, sensitivity
+        # Match InputReader's scope for these authored, admitted source bytes.
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            with self.assertRaises(ValueError) as caught:
+                self.prepare(specimen([0., 1., 2., 3.], [1., 0., 2., 0.]), left=4.)
+        diagnostic = snapshot(caught.exception)
+        text = render(diagnostic, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.INPUT}), origins=frozenset({diagnostic.origin}))
+        self.assertIn('source_ppm_left=3.0', text)
+        self.assertIn('source_ppm_right=0.0', text)
+        self.assertNotIn('unsupported value', text)
+
     def test_carbon_and_invalid_frequency_are_rejected_before_model_preparation(self):
         with self.assertRaisesRegex(ValueError, 'proton spectrum'):
             self.prepare(specimen([0., 1., 2., 3.], [1., 0., 2., 0.], '13C'))

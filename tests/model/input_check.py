@@ -24,7 +24,8 @@ from provider_core.interpreter import ModelWindowExpired
 from wire import InspectionRequest
 
 from job_input import JobInput
-from job_input_fixtures import AcquiredSources
+from job_input_fixtures import AcquiredSources, acknowledged_job
+from provider_core.diagnostic_reporting import ReportingSettings
 from binding import InputReader
 
 
@@ -106,6 +107,9 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 expires_at = time.monotonic() + 8
 
                 inputs = JobInput(
+                    acknowledged=acknowledged_job(uploads.job_ref),
+                    reporting=ReportingSettings(),
+                    diagnostic_secrets=(),
                     uploads=uploads,
                     host=host,
                     contribution=contribution,

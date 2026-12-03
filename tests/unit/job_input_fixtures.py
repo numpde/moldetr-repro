@@ -1,6 +1,7 @@
 """Controlled acquisition around the real SDK analysis and input operations."""
 
 import hashlib
+import json
 import time
 from unittest.mock import AsyncMock
 import pathlib
@@ -13,6 +14,11 @@ import asyncio
 import subprocess
 import sys
 from provider_core.hosting import OperationPolicy, settle_cleanup
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.attempt_record import AcknowledgedAttempt, RecoveryScope, StartPending, acknowledge_start
+from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.validation.upstream.nmr.v1.attempt_response import read_start
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 from provider_core.upload_file import VerifiedUploadFile
 from provider_core.uploads import UploadLimits
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
@@ -21,6 +27,29 @@ from binding import InputReader
 from input_fixtures import spectrum_bytes
 from job_input import JobInput, SelectionEvidence
 from wire import InputSelection
+
+
+def acknowledged_job(job_ref: str = 'job:fixture', *, specification: bytes = b'Use the proton spectrum at 400 MHz from 3 to 0 ppm.') -> AcknowledgedAttempt:
+    """Admit a contained Job fixture through the public SDK START contract."""
+    identity = FeedInputFacts(job_ref, INPUT_SCHEMA, 'sha256:' + hashlib.sha256(specification).hexdigest(), len(specification))
+    scope = RecoveryScope('https://api.example.test', 'provider:moldetr-fixture', 'moldetr', 'fixture-generation')
+    analysis_kind = 'multiplets_from_1h_spectrum'
+    attempt_key = 'moldetr-fixture:' + hashlib.sha256(job_ref.encode()).hexdigest()
+    pending = StartPending(scope, analysis_kind, identity, start_body(job_ref, attempt_key))
+    started = read_start(
+        json.dumps({
+            'schema_id': 'nmr.provider.execution_attempt_start_response.v1',
+            'execution_attempt_ref': 'execution_attempt:sha256:' + hashlib.sha256(job_ref.encode()).hexdigest(),
+            'job_ref': job_ref,
+            'analysis_kind_ref': analysis_kind,
+            'provider_ref': scope.provider_ref,
+            'state': 'in_progress',
+            'started_at': '2026-10-18T00:00:00Z',
+            'replayed': False,
+        }).encode(),
+        job_ref=job_ref, analysis_kind_ref=analysis_kind, provider_ref=scope.provider_ref,
+    )
+    return acknowledge_start(pending, started)
 
 
 class AcquiredSources:
@@ -154,6 +183,8 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         )
 
         self.uploads = AcquiredSources()
+        self.reporting = ReportingSettings()
+        self.acknowledged = acknowledged_job(self.uploads.job_ref)
 
         self.policy = OperationPolicy(
             queue_stop_request_seconds=5,
@@ -164,6 +195,9 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         )
 
         self.inputs = JobInput(
+            acknowledged=self.acknowledged,
+            reporting=self.reporting,
+            diagnostic_secrets=(),
             uploads=self.uploads,
             host=self.host,
             contribution=self.contribution,

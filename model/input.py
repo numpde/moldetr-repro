@@ -75,9 +75,11 @@ def prepare_selection(
         raise InputReadError(t'Cannot resample {len(ppm)=} source coordinates: source ppm coordinates must be distinct.')
 
     if not ((ppm[0] <= ppm_right) and (ppm_left <= ppm[-1])):
+        source_ppm_left = float(ppm[-1])
+        source_ppm_right = float(ppm[0])
         raise InputReadError(
             t'Cannot prepare the requested region: {ppm_left=}, {ppm_right=}; '
-            t'the source covers {ppm[-1]=} to {ppm[0]=}. Select a fully covered region.'
+            t'the source covers {source_ppm_left=} to {source_ppm_right=}. Select a fully covered region.'
         )
 
     if sampling == 'as_stored':
