@@ -20,6 +20,7 @@ from provider_core.ownership import LiveAttemptLimits
 from provider_core.shared_grants import SharedGrants
 from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostic_text import configure_logging
+from provider_core.startup_file import read_startup_file
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
@@ -30,22 +31,32 @@ else:
 
 def new_hello_retry_policy(api, *, retry_seconds):
     """Pace only SDK-authorized fresh announcements after settled failures."""
+
     def retry(failure):
         if api.can_refresh_hello(failure):
             return retry_seconds
+
         raise failure
+
     return retry
 
 
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     """Check the deployment and prepare to read fresh settings for later work."""
     config = config.absolute()
-    configuration = config.read_bytes()
+    configuration = read_startup_file(config, maximum_bytes=65536)
     deployment = tomllib.loads(configuration.decode())
+
     # Set up logging once for this provider process. All Attempts share this
     # logger: changing its level or handlers for a new Attempt would also change
     # logging for Attempts that are still running.
-    configure_logging(ReportingSettings.from_config(deployment).logging_level_name)
+    startup_reporting = ReportingSettings.from_config(deployment)
+
+    configure_logging(
+        startup_reporting.logging_level_name,
+        namespaces=startup_reporting.logging_namespaces,
+    )
+
     load_reporting = partial(ReportingSettings.load, config)
     about = pathlib.Path(__file__).with_name("about")
     provider_description = (about / "provider.md").read_text(encoding="utf-8").strip()
@@ -57,11 +68,15 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
 
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
     interpreter_configuration = deployment["interpreter"]
-    interpreter_settings = InterpreterSettings.from_config({
-        "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
-        "policy": interpreter_configuration["policy"],
-        "transport": interpreter_configuration["transport"],
-    })
+
+    interpreter_settings = InterpreterSettings.from_config(
+        {
+            "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
+            "policy": interpreter_configuration["policy"],
+            "transport": interpreter_configuration["transport"],
+        }
+    )
+
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(
@@ -98,7 +113,13 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     hello_body(display_name=DISPLAY_NAME, description=provider_description, analysis_offerings=(offering,))
 
     lifetime = ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"]))
-    application = open_application(deployment, clients=clients, interpreter_settings=interpreter_settings, load_reporting=load_reporting)
+
+    application = open_application(
+        deployment,
+        clients=clients,
+        interpreter_settings=interpreter_settings,
+        load_reporting=load_reporting
+    )
 
     def new_service(resources, *, stopping):
         (provider, new_session, pre_start_delay_seconds) = resources
@@ -130,7 +151,8 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
             observation_recovery=observation_recovery,
             condition_recovery=condition_recovery,
             new_hello_retry_policy=partial(
-                new_hello_retry_policy, retry_seconds=observation_recovery.backoff_max_seconds,
+                new_hello_retry_policy,
+                retry_seconds=observation_recovery.backoff_max_seconds,
             ),
             on_hello_accepted=None,
             pre_start_delay_seconds=pre_start_delay_seconds,

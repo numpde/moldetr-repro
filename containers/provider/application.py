@@ -67,11 +67,24 @@ class PredictionReport:
 class Session:
     """Own one Attempt's interpretation and participation in the shared batch."""
 
-    def __init__(self, provider, *, new_interpreter, new_input, diagnostic_secrets, maximum_feedback_bytes, load_reporting):
+    def __init__(
+        self,
+        provider,
+        *,
+        new_interpreter,
+        new_input,
+        diagnostic_secrets,
+        maximum_feedback_bytes,
+        load_reporting
+    ):
         # Read current settings for this Attempt. Its interpreter, input worker
-        # and failure reports use the same copy until it finishes. Logging is
-        # set up separately for the whole provider process.
+        # and failure reports use the same copy until it finishes. The shared
+        # prediction batch captures its own execution settings when it starts;
+        # this Session's settings govern only its own output sinks. A batch
+        # capture can discard details that this Session would otherwise allow.
+        # Logging is set up separately for the whole provider process.
         self.reporting = load_reporting()
+
         self.provider = provider
         self.new_interpreter = new_interpreter
         self.new_input = new_input
@@ -90,7 +103,10 @@ class Session:
 
         with failures.capture():
             report_condition.require_execution()
-            (self.inputs, not_after) = await self.resources.enter_async_context(self.new_input(instructions.job_ref, reporting=self.reporting))
+
+            (self.inputs, not_after) = await self.resources.enter_async_context(
+                self.new_input(instructions.job_ref, reporting=self.reporting)
+            )
 
             report_condition.require_execution()
             await self.inputs.open()
@@ -125,7 +141,10 @@ class Session:
         self.participation = await self.provider.batches.prepare(self.supplied.prediction_input)
 
         encoded = JsonDataclassCodec.for_type(PreparedInput).encode(self.supplied)
-        self.prepared = PreparedAnalysis(ProtectedEvidence('moldetr.prepared_digest.v1', sha256(encoded).hexdigest().encode()))
+
+        self.prepared = PreparedAnalysis(
+            ProtectedEvidence('moldetr.prepared_digest.v1', sha256(encoded).hexdigest().encode())
+        )
 
         return self.prepared
 
@@ -158,7 +177,10 @@ class Session:
         codec = JsonDataclassCodec(format='moldetr.prediction_report.v1', value_type=PredictionReport)
         result_payload = EncodedPayload(codec=codec, value=PredictionReport(prediction, self.supplied.provenance))
 
-        return AnalysisSuccess(result=result_payload, evidence=ProtectedEvidence('moldetr.result_digest.v1', sha256(result_payload.content).hexdigest().encode()))
+        return AnalysisSuccess(
+            result=result_payload,
+            evidence=ProtectedEvidence('moldetr.result_digest.v1', sha256(result_payload.content).hexdigest().encode()),
+        )
 
     async def _retire_input(self):
         failures = FailureCollector(message='MolDeTr input resources did not settle')
@@ -253,11 +275,20 @@ def open_application(deployment, *, clients, interpreter_settings, load_reportin
             )
 
             retirement_seconds = (
-                host.reader_retirement_seconds + clients.settings.http.retirement_seconds
-                + store_http.retirement_seconds + host.session.retirement_seconds
+                host.reader_retirement_seconds
+                + clients.settings.http.retirement_seconds
+                + store_http.retirement_seconds
+                + host.session.retirement_seconds
             )
 
-            uploads = JobUploads(job_ref, api=clients.new_api(), store=store_http.new_transport(), store_origin=store_origin, limits=limits)
+            uploads = JobUploads(
+                job_ref,
+                api=clients.new_api(),
+                store=store_http.new_transport(),
+                store_origin=store_origin,
+                limits=limits,
+            )
+
             expires_at = asyncio.get_running_loop().time() + policy['cache_seconds']
 
             inputs = JobInput(
@@ -287,7 +318,10 @@ def open_application(deployment, *, clients, interpreter_settings, load_reportin
                     maximum_feedback_bytes=policy['maximum_feedback_bytes'],
                     load_reporting=load_reporting,
                 ),
-                lambda: min(service.retry_seconds for service in interpreter_settings.services),
+                lambda: min(
+                    service.retry_seconds
+                    for service in interpreter_settings.services
+                ),
             )
 
     return resources()

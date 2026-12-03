@@ -5,6 +5,14 @@
 name: moldetr-inference
 services:
   manual:
+    configs: !reset []
+    volumes:
+    - type: bind
+      source: deployments/localhost/config
+      target: /config
+      read_only: true
+      bind:
+        create_host_path: false
     cpus: 1
     mem_limit: 512m
     memswap_limit: 512m
@@ -18,10 +26,6 @@ services:
     mem_limit: 4g
     memswap_limit: 4g
     pids_limit: 128
-configs:
-  # Provision the real runtime bindings before starting this deployment.
-  deployment_provider:
-    file: deployments/localhost/provider.toml
 volumes:
   checkpoints:
     external: true

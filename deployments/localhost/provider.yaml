@@ -9,7 +9,7 @@ services:
     extends:
       file: compose/input.yaml
       service: provider
-    configs:
+    configs: !override
     - source: localhost_api_ca
       target: /run/config/api-ca.pem
     cpus: 1
@@ -22,6 +22,12 @@ services:
     group_add:
     - '1000'
     volumes:
+    - type: bind
+      source: deployments/localhost/config
+      target: /config
+      read_only: true
+      bind:
+        create_host_path: false
     - type: bind
       source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/moldetr-fw-a/credential.json
       target: /run/credentials/credential.json

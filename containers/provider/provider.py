@@ -22,7 +22,12 @@ class Provider:
 
 
 def open_provider(deployment: dict, *, load_reporting=None) -> AbstractAsyncContextManager[Provider]:
-    """Configure the offering now; entering the returned scope starts the model."""
+    """Configure one shared scientific owner before starting its model.
+
+    Each batch captures the loader's current execution settings when its native
+    analysis opens. Participant Sessions retain their separate output policies;
+    those policies neither split batches nor change this host's loader.
+    """
 
     execution = ExecutionSettings(deployment["execution"])
 
@@ -44,4 +49,5 @@ def open_provider(deployment: dict, *, load_reporting=None) -> AbstractAsyncCont
 async def _started_provider(inference, *, offering, policy) -> AsyncIterator[Provider]:
     async with inference:
         batches = BatchCall.from_dataclass(call=inference, policy=policy)
+
         yield Provider(inference=inference, offering=offering, batches=batches)

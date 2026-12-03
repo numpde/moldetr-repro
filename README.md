@@ -151,8 +151,23 @@ values are the existing local baseline rather than a production capacity claim.
 Production builds and live API/model checks remain deferred. Existing ProArt
 services and CUDA work are untouched.
 
-`deployments/localhost/provider.toml` supplies the local CPU configuration.
+`deployments/localhost/config/provider.toml` supplies the local CPU configuration.
 Startup still requires the external API and shared services described below.
+The provider receives only this configuration directory at `/config`, read-only;
+signing and interpreter credentials keep their separate grants. Startup and later
+reporting reads admit the same regular-file rules and 64 KiB limit. To update
+reporting atomically, prepare the replacement inside this directory, preserve the
+admitted ownership and permissions, flush the file, replace `provider.toml`, then
+flush the directory. New operations read the replacement; existing Sessions keep
+their captured settings. Other deployment fields and provider-process logging
+thresholds require a controlled restart.
+
+One prediction batch is one scientific operation and captures the current
+execution reporting settings when its native analysis starts. Each participant
+Session retains its own interpretation, input-reader and output settings.
+Different participant policies do not split the batch or change the shared
+host's loader. Execution capture may discard diagnostic text that a participant
+would otherwise permit; an output policy cannot recover discarded evidence.
 
 The common API service recipe is `compose/provider.yaml`, shared with ChefNMR2.
 The localhost provider overlay extends `compose/input.yaml` for the dedicated
