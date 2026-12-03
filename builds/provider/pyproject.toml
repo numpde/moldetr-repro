@@ -6,7 +6,7 @@ dependencies = [
     # Keep the provider and CPU runtime aligned.
     "anyio==4.15.1",
     "pycparser==3.11",
-    "provider-core[api]==0.14.0",
+    "provider-core[api]==0.15.1",
     "nmr-diagnostics==0.1.1",
     "nmr-input==0.2.5",
 ]
@@ -15,6 +15,6 @@ dependencies = [
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/7bc7f2fd6ed3f9cfa359dbb95e3b01405ceb1f27/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/068de9d052d552ff9c0b43ad03692586c08e1aa0/simple/provider-core.html"}
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/bc2c0e127c2999923c4a82d7b3e9d53d0cea31e8/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html"}
