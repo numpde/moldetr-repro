@@ -65,7 +65,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         "policy": interpreter_configuration["policy"],
         "transport": interpreter_configuration["transport"],
     })
-    configure_diagnostics(deployment["diagnostics"], secrets=interpreter_settings.diagnostic_secrets)
+    configure_diagnostics(deployment["diagnostics"], diagnostic_secrets=interpreter_settings.diagnostic_secrets)
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(
