@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One offline preflight: the released scope owns mapping, worker and retirement.
+# One offline preflight: the acquisition scope owns mapping, worker and retirement.
 set -euo pipefail
 bundle=$1 endpoint=$2 prefix=$3 receipt=$4
 mapfile -d '' -t images < "$prefix.image"
