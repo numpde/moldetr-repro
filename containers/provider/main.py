@@ -19,6 +19,7 @@ from provider_core.job_service import JobOffering, JobService, JobServicePolicy,
 from provider_core.lifetime import ProviderLifetime
 from provider_core.ownership import LiveAttemptLimits
 from provider_core.shared_grants import SharedGrants
+from provider_core.diagnostic_reporting import configure_diagnostics
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
@@ -37,9 +38,18 @@ def new_hello_retry_policy(api, *, retry_seconds):
 
 
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
-    """Keep the model loaded while the SDK job service consumes API work."""
+    """Apply deployment logging and disclosure settings before serving Jobs.
+
+    Configuration-only checks also install these process settings, but do not
+    start model resources or make provider API requests.
+    """
     configuration = config.read_bytes()
     deployment = tomllib.loads(configuration.decode())
+    logging.basicConfig(
+        level=deployment["logging"]["level"],
+        format="%(asctime)s %(levelname)s %(name)s pid=%(process)d %(message)s",
+        force=True,
+    )
     about = pathlib.Path(__file__).with_name("about")
     provider_description = (about / "provider.md").read_text(encoding="utf-8").strip()
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
@@ -55,6 +65,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         "policy": interpreter_configuration["policy"],
         "transport": interpreter_configuration["transport"],
     })
+    configure_diagnostics(deployment["diagnostics"], secrets=interpreter_settings.diagnostic_secrets)
     policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(
@@ -144,7 +155,6 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s pid=%(process)d %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
 
     parser.add_argument("--config", required=True, type=pathlib.Path)
