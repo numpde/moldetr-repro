@@ -97,7 +97,11 @@ manual/config: ## Render the manual Compose configuration; requires DEPLOYMENT a
 status: ## Show API service state; requires DEPLOYMENT and DOCKER_CONTEXT.
 logs: ## Follow bounded provider and worker logs; requires DEPLOYMENT and DOCKER_CONTEXT.
 manual: ## Run the selected provider image as a manual model client; requires DEPLOYMENT and DOCKER_CONTEXT.
-up down config manual/config status logs manual:
+up down:
+	@$(operator_inputs); deployment=$$(choose DEPLOYMENT '$(DEPLOYMENTS)'); select_docker; \
+	exec bash "$(REPOSITORY_ROOT)/make/deploy.sh" "$@" "$$docker_host" "$$deployment"
+
+config manual/config status logs manual:
 	@$(operator_inputs); deployment=$$(choose DEPLOYMENT '$(DEPLOYMENTS)'); select_docker; \
 	PYTHONPATH="$(REPOSITORY_ROOT)" $(HOST_PYTHON) -m make.runtime "$@" --host "$$docker_host" --deployment "$$deployment"
 

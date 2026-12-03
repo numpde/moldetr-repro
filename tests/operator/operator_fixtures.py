@@ -147,14 +147,5 @@ class RuntimeFixture(unittest.TestCase):
 
         (self.root / 'deployments/localhost').mkdir(parents=True)
 
-        self.plan = {'name': 'runtime-fixture', 'services': {'provider': {'image': 'provider:local', 'command': ['--config', '/config/provider.toml']}}}
-
         self.enterContext(patch('make.runtime.ROOT', self.root))
         self.enterContext(patch.dict(os.environ, IMAGE_NAMESPACE='runtime-fixture'))
-
-    def container(self, identifier='provider-id'):
-        return {'Id': identifier, 'Config': {'Labels': {
-            'com.docker.compose.project.working_dir': str(self.root),
-            'com.docker.compose.project': self.plan['name'],
-            'com.docker.compose.service': 'provider',
-        }}}

@@ -220,6 +220,17 @@ the installed parser's staging allowance and that headroom must fit both limits.
 Missing policy or an insufficient limit refuses the operation before shutdown;
 this check does not predict model memory use or arbitrary archive expansion.
 
+Deployment preflights run offline through the released SDK worker owner, with
+captured request files and only the configuration's read-only file grants.
+They do not mount persistent runtime volumes. The Bash caller joins their
+cleanup before stopping the provider, and records the operation under dated
+`tmp/*_deployment` directories. A known preflight refusal produces a failed
+record; missing retirement evidence or an interrupted Compose mutation remains
+unfinished. In particular, failure during the native-owner handoff cannot yet
+distinguish no dispatch from an unconfirmed child operation. Such a record does
+not establish that work is still running and is not automatically settled by a
+later container census.
+
 Configure the shared API, interpreter, model, batch, execution and service
 sections, including:
 
