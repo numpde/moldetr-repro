@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 import hashlib
 import importlib.metadata
 import json
+import math
 import pathlib
 import platform
 import subprocess
@@ -156,7 +157,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                     center_ppm = (float(axis[0]) + float(axis[-1])) / 2
 
-                    centered = await inputs.prepare_input(
+                    centered_preparation = await inputs.prepare_input(
                         replace(selection, window=CenterWindow(center_ppm)),
                         evidence=SelectionEvidence(
                             'S10 deposit metadata: 500.13 MHz.',
@@ -165,14 +166,18 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                         require_execution=require_execution,
                     )
 
-                    self.assertEqual(len(centered.prediction_input.amplitudes), 6144)
-                    self.assertEqual(centered.provenance['window']['request_mode'], 'center')
-                    self.assertEqual(centered.provenance['window']['center_ppm'], center_ppm)
-                    self.assertEqual(centered.provenance['window']['points_per_hz'], 5.12)
+                    self.assertEqual(6144, len(centered_preparation.prediction_input.amplitudes))
+                    self.assertEqual('center', centered_preparation.provenance['window']['request_mode'])
+                    self.assertEqual(center_ppm, centered_preparation.provenance['window']['center_ppm'])
+                    self.assertEqual(5.12, centered_preparation.provenance['window']['points_per_hz'])
 
                     self.assertAlmostEqual(
-                        (centered.prediction_input.ppm_left + centered.prediction_input.ppm_right) / 2,
                         center_ppm,
+                        (
+                            centered_preparation.prediction_input.ppm_left
+                            + centered_preparation.prediction_input.ppm_right
+                        )
+                        / 2,
                     )
 
                     with self.assertRaises(ToolRejected):
@@ -202,6 +207,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             await self.stop_runner(runner)
             self.assertEqual(runner.returncode, 0)
             self.assertTrue(source.exists(), 'Worker retirement must not delete provider-owned Uploads')
+
+            return centered_preparation.prediction_input
 
     async def start_runner(self, *, role, source_cache):
         temporary = TemporaryDirectory(prefix=role + '-')
@@ -348,7 +355,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        await self.check_input_workflow(settings, amplitudes, axis)
+        centered_request = await self.check_input_workflow(settings, amplitudes, axis)
         (runner_config, runner, scratch) = await self.start_runner(role='moldetr', source_cache=False)
 
         call = settings.open_process_call(
@@ -368,6 +375,21 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(cold.replies, [expected[0]])
             cold_seconds = time.monotonic() - started
+
+            centered_batch = await call(scientific_input=PredictionBatch([centered_request]))
+
+            self.assertEqual(1, len(centered_batch.replies))
+            self.assertIsInstance(centered_batch.replies[0], PredictionResult)
+            self.assertGreater(len(centered_batch.replies[0].predictions), 0)
+
+            for prediction in centered_batch.replies[0].predictions:
+                chemical_shift_ppm = prediction['chemical_shift_ppm']
+
+                self.assertIsNotNone(chemical_shift_ppm)
+                self.assertTrue(math.isfinite(chemical_shift_ppm))
+                self.assertGreaterEqual(chemical_shift_ppm, centered_request.ppm_right)
+                self.assertLessEqual(chemical_shift_ppm, centered_request.ppm_left)
+
             started = time.monotonic()
 
             policy = BatchPolicy(
