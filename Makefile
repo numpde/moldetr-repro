@@ -9,19 +9,18 @@ override PROFILES := provider worker-cpu worker-cuda weights-sanitize
 
 # Capture literal command-line inputs before Make or the shell can interpret them.
 # Omitted inputs are selected at the terminal by the function below.
-override export REPRO_EXPLICIT_INPUTS := $(foreach name,DOCKER_CONTEXT PROXY_URL WHEELHOUSE PROFILE DEPLOYMENT UPSTREAM_BUNDLE,$(if $(filter command line,$(origin $(name))),$(name)))
+override export REPRO_EXPLICIT_INPUTS := $(foreach name,DOCKER_CONTEXT PROXY_URL WHEELHOUSE PROFILE DEPLOYMENT,$(if $(filter command line,$(origin $(name))),$(name)))
 override export REPRO_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
 override export REPRO_PROXY_URL := $(value PROXY_URL)
 override export REPRO_WHEELHOUSE := $(value WHEELHOUSE)
 override export REPRO_PROFILE := $(value PROFILE)
 override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
-override export REPRO_UPSTREAM_BUNDLE := $(value UPSTREAM_BUNDLE)
 ifeq ($(origin ASSUME_GPU),command line)
 override export REPRO_ASSUME_GPU := $(value ASSUME_GPU)
 else
 override export REPRO_ASSUME_GPU := 0
 endif
-unexport DOCKER_CONTEXT PROXY_URL WHEELHOUSE PROFILE DEPLOYMENT UPSTREAM_BUNDLE ASSUME_GPU
+unexport DOCKER_CONTEXT PROXY_URL WHEELHOUSE PROFILE DEPLOYMENT ASSUME_GPU
 
 .PHONY: help
 help: ## List workflows; inputs may prompt on a terminal and environment values never select them.
@@ -36,13 +35,9 @@ tmp/timer/install: ## Install this checkout's daily user cleanup timer.
 	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/work.py" --root "$(REPOSITORY_ROOT)" timer-install
 
 .PHONY: upstream/init
-upstream/init: ## Initialize with UPSTREAM_BUNDLE offline, or verify the existing local checkout without fetching.
-	@$(operator_inputs); if [[ " $(REPRO_EXPLICIT_INPUTS) " == *' UPSTREAM_BUNDLE '* ]]; then \
-		bundle=$$(choose UPSTREAM_BUNDLE); \
-		PYTHONPATH="$(REPOSITORY_ROOT)" $(HOST_PYTHON) -m make.upstream --root "$(REPOSITORY_ROOT)" --bundle="$$bundle"; \
-	else \
-		PYTHONPATH="$(REPOSITORY_ROOT)" $(HOST_PYTHON) -m make.upstream --root "$(REPOSITORY_ROOT)" --local-only; \
-	fi
+upstream/init: ## Initialize the pinned upstream submodule with a shallow checkout; may use the network.
+	git -C "$(REPOSITORY_ROOT)" submodule sync -- model/upstream
+	git -C "$(REPOSITORY_ROOT)" submodule update --init --checkout --depth 1 -- model/upstream
 
 # Shared shell behavior stays in shell files; Make only passes literal inputs.
 override operator_inputs := source "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/operator.sh" "$(REPOSITORY_ROOT)"
