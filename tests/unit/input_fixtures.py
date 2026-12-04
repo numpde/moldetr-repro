@@ -12,10 +12,10 @@ import unittest
 from provider_core.upload_file import UploadFileSet, VerifiedUploadFile
 
 from binding import Inference, InputAnalysis
-from wire import InspectionRequest, InputSelection, PreparationRequest
+from wire import ExplicitWindow, InspectionRequest, InputSelection, PreparationRequest
 
 
-def spectrum_bytes(axis=(3., 2., 1., 0.), intensities=(0., 2., 0., 1.), nucleus='1H'):
+def spectrum_bytes(axis=(3.0, 2.0, 1.0, 0.0), intensities=(0.0, 2.0, 0.0, 1.0), nucleus='1H'):
     spectrum_document = {
         'version': 21,
         'data': {
@@ -26,7 +26,7 @@ def spectrum_bytes(axis=(3., 2., 1., 0.), intensities=(0., 2., 0., 1.), nucleus=
                     'data': {'x': list(axis), 're': list(intensities)},
                 }
             ]
-        }
+        },
     }
 
     return json.dumps(spectrum_document).encode()
@@ -37,20 +37,20 @@ def bruker_bytes():
 
     procs = '\n'.join(
         [
-        '##TITLE=Authored MolDeTr test spectrum',
-        '##JCAMPDX=5.00',
-        '##$SI=4',
-        '##$XDIM=4',
-        '##$PPARMOD=0',
-        '##$BYTORDP=0',
-        '##$DTYPP=0',
-        '##$NC_proc=0',
-        '##$AXNUC=<1H>',
-        '##$SF=400',
-        '##$SW_p=1200',
-        '##$OFFSET=3',
-        '##END=',
-    ]
+            '##TITLE=Authored MolDeTr test spectrum',
+            '##JCAMPDX=5.00',
+            '##$SI=4',
+            '##$XDIM=4',
+            '##$PPARMOD=0',
+            '##$BYTORDP=0',
+            '##$DTYPP=0',
+            '##$NC_proc=0',
+            '##$AXNUC=<1H>',
+            '##$SF=400',
+            '##$SW_p=1200',
+            '##$OFFSET=3',
+            '##END=',
+        ]
     )
 
     output = io.BytesIO()
@@ -77,7 +77,13 @@ class InputBindingCase(unittest.TestCase):
 
     @property
     def sources(self):
-        return UploadFileSet('job:test', str(self.directory), tuple(self.receipts.values()), 1048576, self.maximum_total_bytes)
+        return UploadFileSet(
+            'job:test',
+            str(self.directory),
+            tuple(self.receipts.values()),
+            1048576,
+            self.maximum_total_bytes
+        )
 
     def retain(self, contents=None, *, ref='upload:test', name='source'):
         contents = spectrum_bytes() if contents is None else contents
@@ -102,14 +108,23 @@ class InputBindingCase(unittest.TestCase):
         fields = dict(
             representation_id=identity,
             processing='as_stored',
-            ppm_left=3.,
-            ppm_right=0.,
-            frequency_mhz=400.,
-            sampling='linear',
-            padding_before=0
+            frequency_mhz=400.0,
+            window=ExplicitWindow(ppm_left=3.0, ppm_right=0.0, sampling='linear', padding_before=0),
         )
 
+        window_fields = {
+            'ppm_left': 3.0,
+            'ppm_right': 0.0,
+            'sampling': 'linear',
+            'padding_before': 0,
+        }
+
+        for (name, value) in tuple(changes.items()):
+            if name in window_fields:
+                window_fields[name] = changes.pop(name)
+
         fields.update(changes)
+        fields['window'] = ExplicitWindow(**window_fields)
 
         return InputSelection(**fields)
 

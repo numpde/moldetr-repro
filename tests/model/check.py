@@ -37,6 +37,8 @@ from provider_core.uploads import UploadLimits
 from binding import Inference, InputReader, construct, construct_input
 
 from wire import (
+    CenterWindow,
+    ExplicitWindow,
     InputSelection,
     ModelFailure,
     PredictionBatch,
@@ -64,7 +66,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                                     'data': {'x': axis.tolist(), 're': amplitudes},
                                 }
                             ]
-                        }
+                        },
                     }
                 )
             )
@@ -85,17 +87,25 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 limits = UploadLimits(1048576, 1048576, 20, 180)
 
                 async def inspect(self):
-                    self.observed_membership = UploadSet(receipt.job_ref, (UploadMember(receipt.upload_ref, 'S10 fixture', receipt.byte_length, receipt.content_hash),))
+                    self.observed_membership = UploadSet(
+                        receipt.job_ref,
+                        (UploadMember(receipt.upload_ref, 'S10 fixture', receipt.byte_length, receipt.content_hash),),
+                    )
 
                     return self.observed_membership
 
                 async def _acquire_to(self, upload_ref, *, workspace, on_verified):
-                    writer = workspace.incoming_file(expected_bytes=receipt.byte_length, expected_hash=receipt.content_hash)
+                    writer = workspace.incoming_file(
+                        expected_bytes=receipt.byte_length,
+                        expected_hash=receipt.content_hash
+                    )
 
                     await writer.create()
                     await writer.validate()
+
                     for start in range(0, len(contents), 65536):
-                        await writer.write(contents[start:start + 65536])
+                        await writer.write(contents[start : start + 65536])
+
                     committed = await writer.finish()
                     verified = replace(receipt, name=committed['name'])
 
@@ -106,7 +116,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 async def retire(self):
                     pass
 
-            runner_config, runner, scratch = await self.start_runner(role='moldetr-input', source_cache=True)
+            (runner_config, runner, scratch) = await self.start_runner(role='moldetr-input', source_cache=True)
             session = RunnerSession.from_config(runner_config)
 
             async with settings.open_contribution(
@@ -140,17 +150,43 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     selection = InputSelection(
                         representation.id,
                         'as_stored',
-                        float(axis[0]),
-                        float(axis[-1]),
                         500.13,
-                        'as_stored',
-                        0
+                        ExplicitWindow(float(axis[0]), float(axis[-1]), 'as_stored', 0),
+                    )
+
+                    center_ppm = (float(axis[0]) + float(axis[-1])) / 2
+
+                    centered = await inputs.prepare_input(
+                        replace(selection, window=CenterWindow(center_ppm)),
+                        evidence=SelectionEvidence(
+                            'S10 deposit metadata: 500.13 MHz.',
+                            'Use the center of the complete published S10 source range.',
+                        ),
+                        require_execution=require_execution,
+                    )
+
+                    self.assertEqual(len(centered.prediction_input.amplitudes), 6144)
+                    self.assertEqual(centered.provenance['window']['request_mode'], 'center')
+                    self.assertEqual(centered.provenance['window']['center_ppm'], center_ppm)
+                    self.assertEqual(centered.provenance['window']['points_per_hz'], 5.12)
+
+                    self.assertAlmostEqual(
+                        (centered.prediction_input.ppm_left + centered.prediction_input.ppm_right) / 2,
+                        center_ppm,
                     )
 
                     with self.assertRaises(ToolRejected):
-                        await inputs.prepare_input(replace(selection, frequency_mhz=0.), evidence=evidence, require_execution=require_execution)
+                        await inputs.prepare_input(
+                            replace(selection, frequency_mhz=0.0),
+                            evidence=evidence,
+                            require_execution=require_execution,
+                        )
 
-                    prepared = await inputs.prepare_input(selection, evidence=evidence, require_execution=require_execution)
+                    prepared = await inputs.prepare_input(
+                        selection,
+                        evidence=evidence,
+                        require_execution=require_execution
+                    )
 
                     self.assertEqual(prepared.provenance['selection_evidence'], asdict(evidence))
 
@@ -212,7 +248,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                 '-m',
                 'provider_core.process_worker',
             ],
-            stdin=subprocess.DEVNULL
+            stdin=subprocess.DEVNULL,
         )
 
         self.addAsyncCleanup(self.stop_runner, runner)
@@ -220,10 +256,11 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(30):
             while not socket.exists():
                 self.assertIsNone(runner.poll(), 'SDK runner exited before opening its socket')
-                await asyncio.sleep(.02)
+                await asyncio.sleep(0.02)
 
         config = dict(role=role, socket=str(socket), lease_file=str(lease), startup_seconds=30, retirement_seconds=30)
-        return config, runner, scratch
+
+        return (config, runner, scratch)
 
     async def stop_runner(self, runner_process):
         if runner_process.poll() is None:
@@ -238,7 +275,8 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_release_checkpoint_predictions_batches_and_retirement(self):
         rows = [
-            line.split() for line in pathlib.Path('/reference/checkpoints.sha256').read_text().splitlines()
+            line.split()
+            for line in pathlib.Path('/reference/checkpoints.sha256').read_text().splitlines()
             if line.strip() and not line.startswith('#')
         ]
 
@@ -270,7 +308,9 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         direct_seconds = time.monotonic() - started
 
-        reference = json.loads(pathlib.Path('/reference/figure_predictions.json').read_text())['figures']['example_prediction']['rows']
+        reference = json.loads(pathlib.Path('/reference/figure_predictions.json').read_text())['figures'][
+            'example_prediction'
+        ]['rows']
 
         self.assertIsInstance(expected[0], PredictionResult)
         self.assertIsInstance(expected[1], PredictionResult)
@@ -279,9 +319,9 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         for (prediction, published) in zip(expected[0].predictions, reference, strict=True):
             self.assertEqual(prediction['proton_count'], published['protons'])
-            self.assertAlmostEqual(prediction['chemical_shift_ppm'], published['shift_ppm'], delta=.01)
-            self.assertAlmostEqual(prediction['coupling_constants_hz'][0], published['max_j_hz'], delta=.05)
-            self.assertAlmostEqual(prediction['linewidth_hz'], published['linewidth_hz'], delta=.05)
+            self.assertAlmostEqual(prediction['chemical_shift_ppm'], published['shift_ppm'], delta=0.01)
+            self.assertAlmostEqual(prediction['coupling_constants_hz'][0], published['max_j_hz'], delta=0.05)
+            self.assertAlmostEqual(prediction['linewidth_hz'], published['linewidth_hz'], delta=0.05)
 
         settings = ExecutionSettings(
             {
@@ -292,7 +332,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     state_values=1,
                     progress_records=1,
                     initialization_seconds=120,
-                    retirement_seconds=30
+                    retirement_seconds=30,
                 ),
                 'operation_policy': dict(
                     queue_stop_request_seconds=5,
@@ -300,14 +340,16 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     execution_stop_grace_seconds=10,
                     cleanup_overdue_flag_seconds=30,
                     reject_encoded_input_over_bytes=2097152,
-                    reject_encoded_result_over_bytes=262144
+                    reject_encoded_result_over_bytes=262144,
                 ),
-                'resource_requirement': [dict(kind='cpu', amount=2, unit='thread', selector='generic', exclusive=False)],
+                'resource_requirement': [
+                    dict(kind='cpu', amount=2, unit='thread', selector='generic', exclusive=False)
+                ],
             }
         )
 
         await self.check_input_workflow(settings, amplitudes, axis)
-        runner_config, runner, scratch = await self.start_runner(role='moldetr', source_cache=False)
+        (runner_config, runner, scratch) = await self.start_runner(role='moldetr', source_cache=False)
 
         call = settings.open_process_call(
             runner=runner_config,
@@ -330,16 +372,24 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             policy = BatchPolicy(
                 maximum_entries=3,
-                collection_seconds=.05,
+                collection_seconds=0.05,
                 maximum_queued_input_bytes=2097152,
-                maximum_entry_input_bytes=524288
+                maximum_entry_input_bytes=524288,
             )
 
             async with BatchCall.from_dataclass(call=call, policy=policy) as batches:
-                batch_entries = [await batches.prepare(prediction_request) for prediction_request in (requests[1], PredictionRequest([]), requests[0])]
+                batch_entries = [
+                    await batches.prepare(prediction_request)
+                    for prediction_request in (requests[1], PredictionRequest([]), requests[0])
+                ]
 
                 try:
-                    replies = await asyncio.gather(*(entry.execute(require_execution=lambda: None) for entry in batch_entries))
+                    replies = await asyncio.gather(
+                        *(
+                            entry.execute(require_execution=lambda: None)
+                            for entry in batch_entries
+                        )
+                    )
                 finally:
                     await asyncio.gather(*(entry.retire() for entry in batch_entries))
 
@@ -373,12 +423,15 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     'sdk_cold_seconds': cold_seconds,
                     'sdk_warm_batch_seconds': warm_seconds,
                     'predictions': expected[0].predictions,
-                    'batch_reply_types': [type(batch_reply).__name__ for batch_reply in replies],
+                    'batch_reply_types': [
+                        type(batch_reply).__name__
+                        for batch_reply in replies
+                    ],
                     'retirement': asdict(session.retirement),
                     'runner_returncode': runner.returncode,
                 }
             ),
-            flush=True
+            flush=True,
         )
 
 

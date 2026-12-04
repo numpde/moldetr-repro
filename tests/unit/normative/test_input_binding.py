@@ -12,7 +12,7 @@ from provider_core.scientific import HostedContribution
 
 from binding import Inference
 from input_fixtures import InputBindingCase, spectrum_bytes
-from wire import InspectionRequest, PreparationRequest
+from wire import CenterWindow, ExplicitWindow, InspectionRequest, PreparationRequest
 
 
 class InputBindingNormativeTests(InputBindingCase):
@@ -50,27 +50,125 @@ class InputBindingNormativeTests(InputBindingCase):
             contribution_type=Inference,
             host='fixture',
             allocation_name='fixture',
-            requirements=frozenset()
+            requirements=frozenset(),
         )
 
         call = hosted.call(method=Inference.prepare_input)
         preparation = PreparationRequest(self.sources, self.selection('uninspected'))
         baseline = json.loads(call.input_codec.encode(preparation))
 
-        for (field_name, proposed_value) in [
-            ('padding_before', True),
-            ('sampling', 'nearest'),
+        for (path, proposed_value) in [
+            (('window', 'padding_before'), True),
+            (('window', 'sampling'), 'nearest'),
             ('frequency_mhz', '400'),
             ('frequency_mhz', float('inf')),
         ]:
-            preparation_document = {**baseline, 'selection': {**baseline['selection'], field_name: proposed_value}}
+            if isinstance(path, tuple):
+                selection = {
+                    **baseline['selection'],
+                    'window': {**baseline['selection']['window'], path[1]: proposed_value},
+                }
+
+                field_name = '.'.join(path)
+            else:
+                selection = {**baseline['selection'], path: proposed_value}
+                field_name = path
+
+            preparation_document = {**baseline, 'selection': selection}
 
             with self.subTest(field_name=field_name, proposed_value=proposed_value):
-                with patch('binding._source_access', side_effect=AssertionError('Malformed selection reached source access')):
+                with patch(
+                    'binding._source_access',
+                    side_effect=AssertionError('Malformed selection reached source access')
+                ):
                     with self.assertRaises(PayloadRejected):
                         decoded = call.input_codec.decode(json.dumps(preparation_document).encode())
 
                         self.worker.prepare_input(analysis=self.analysis, preparation=decoded)
+
+    def test_selection_codec_keeps_center_and_interval_windows_disjoint(self):
+        from provider_core.payload import PayloadRejected
+
+        hosted = HostedContribution(
+            contribution=self.worker,
+            contribution_type=Inference,
+            host='fixture',
+            allocation_name='fixture',
+            requirements=frozenset(),
+        )
+
+        codec = hosted.call(method=Inference.prepare_input).input_codec
+        baseline = json.loads(codec.encode(PreparationRequest(self.sources, self.selection('uninspected'))))
+        selection_schema = codec.json_schema()
+
+        self.assertIn('CenterWindow', json.dumps(selection_schema))
+        self.assertIn('ExplicitWindow', json.dumps(selection_schema))
+        self.assertNotIn('interval_quote', json.dumps(selection_schema))
+
+        center_document = {
+            **baseline,
+            'selection': {
+                **baseline['selection'],
+                'window': {'center_ppm': 7.25},
+            },
+        }
+
+        decoded = codec.decode(json.dumps(center_document).encode())
+
+        self.assertIsInstance(decoded.selection.window, CenterWindow)
+        self.assertEqual(decoded.selection.window.center_ppm, 7.25)
+        explicit = codec.decode(codec.encode(PreparationRequest(self.sources, self.selection('uninspected'))))
+
+        self.assertIsInstance(explicit.selection.window, ExplicitWindow)
+
+        missing_window = object()
+
+        for window in (
+            missing_window,
+            None,
+            {'center_ppm': 7.25, 'ppm_left': 8.0, 'ppm_right': 6.0, 'sampling': 'linear', 'padding_before': 0},
+            {'center_ppm': 7.25, 'extra': 'legacy'},
+            {'ppm_left': 8.0, 'ppm_right': 6.0, 'sampling': 'linear'},
+        ):
+            if window is missing_window:
+                malformed = {
+                    **center_document,
+                    'selection': {
+                        key: value
+                        for (key, value) in center_document['selection'].items()
+                        if key != 'window'
+                    },
+                }
+            else:
+                malformed = {**center_document, 'selection': {**center_document['selection'], 'window': window}}
+
+            with (
+                self.subTest(window=window),
+                patch(
+                    'binding._source_access',
+                    side_effect=AssertionError('Malformed selection reached source access')
+                ),
+            ):
+                with self.assertRaises(PayloadRejected):
+                    codec.decode(json.dumps(malformed).encode())
+
+        flat_legacy_window = {
+            **baseline,
+            'selection': {
+                key: value
+                for (key, value) in baseline['selection'].items()
+                if key != 'window'
+            }
+            | {
+                'ppm_left': 8.0,
+                'ppm_right': 6.0,
+                'sampling': 'linear',
+                'padding_before': 0,
+            },
+        }
+
+        with self.assertRaises(PayloadRejected):
+            codec.decode(json.dumps(flat_legacy_window).encode())
 
     def test_incomplete_inventory_retains_typed_issues_through_the_sdk_codec(self):
         from nmr_input.inspection import Inventory
@@ -96,7 +194,11 @@ class InputBindingNormativeTests(InputBindingCase):
         self.assertEqual(copied.issues[0].diagnostic, inventory.issues[0].diagnostic)
         self.assertEqual(copied.issues[0].source.member, 'unsupported.nmrium')
 
-        uploads = UploadSet(self.sources.job_ref, (UploadMember('upload:test', 'authored archive', len(archive.getvalue()), None),))
+        uploads = UploadSet(
+            self.sources.job_ref,
+            (UploadMember('upload:test', 'authored archive', len(archive.getvalue()), None),)
+        )
+
         owner = UploadFeedback(job_ref=self.sources.job_ref, uploads=uploads, maximum_bytes=1)
 
         with self.assertRaises(ModelFeedbackBudgetExceeded):
@@ -128,11 +230,11 @@ hosted = HostedContribution(contribution=None, contribution_type=Inference,
                            host='fixture', allocation_name='fixture', requirements=frozenset())
 for method in (Inference.inspect_source, Inference.prepare_input, Inference.predict_batch):
     hosted.call(method=method).input_codec.json_schema()
-'''
+''',
             ],
             capture_output=True,
             text=True,
-            timeout=15
+            timeout=15,
         )
 
         self.assertEqual(import_check.returncode, 0, import_check.stderr)
@@ -145,7 +247,7 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
             contribution_type=Inference,
             host='fixture',
             allocation_name='fixture',
-            requirements=frozenset()
+            requirements=frozenset(),
         )
 
         inspect = hosted.call(method=Inference.inspect_source)
@@ -158,16 +260,28 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
         self.assertTrue(inventory_result.complete)
 
         preparation_call = hosted.call(method=Inference.prepare_input)
-        selection = self.selection(representation.id, noise_seed=17, noise_frac=.02, threshold=.9)
+        selection = self.selection(representation.id, noise_seed=17, noise_frac=0.02, threshold=0.9)
         preparation = PreparationRequest(self.sources, selection)
         decoded = preparation_call.input_codec.decode(payload=preparation_call.input_codec.encode(preparation))
         prepared_input = self.worker.prepare_input(analysis=self.analysis, preparation=decoded)
-        prepared_input = preparation_call.result_codec.decode(payload=preparation_call.result_codec.encode(prepared_input)).outcome
-        grid = 3. - np.arange(6144) / (400. * 5.12)
+
+        prepared_input = preparation_call.result_codec.decode(
+            payload=preparation_call.result_codec.encode(prepared_input)
+        ).outcome
+
+        grid = 3.0 - np.arange(6144) / (400.0 * 5.12)
         expected = np.where(grid >= 2, 6 - 2 * grid, np.where(grid >= 1, 2 * grid - 2, 1 - grid))
 
         np.testing.assert_allclose(prepared_input.prediction_input.amplitudes, expected, atol=1e-14)
-        self.assertEqual((prepared_input.prediction_input.noise_seed, prepared_input.prediction_input.noise_frac, prepared_input.prediction_input.threshold), (17, .02, .9))
+
+        self.assertEqual(
+            (
+                prepared_input.prediction_input.noise_seed,
+                prepared_input.prediction_input.noise_frac,
+                prepared_input.prediction_input.threshold,
+            ),
+            (17, 0.02, 0.9),
+        )
 
         self.assertEqual(
             prepared_input.provenance['sources'],
@@ -176,10 +290,10 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
                     'source': {'upload_ref': 'upload:test', 'member': None},
                     'sha256': self.receipts['upload:test'].content_hash,
                 }
-            ]
+            ],
         )
 
-        self.assertEqual(prepared_input.provenance['window']['frequency_mhz'], 400.)
+        self.assertEqual(prepared_input.provenance['window']['frequency_mhz'], 400.0)
         self.assertEqual({source_path.name for source_path in self.directory.iterdir()}, {'source'})
 
     def test_exact_archive_member_and_successive_inspections_keep_choices(self):
@@ -211,7 +325,7 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
             sampling='as_stored',
             frequency_mhz=500.13,
             ppm_left=float(axis[0]),
-            ppm_right=float(axis[-1])
+            ppm_right=float(axis[-1]),
         )
 
         np.testing.assert_array_equal(prepared.prediction_input.amplitudes, intensities)
@@ -219,6 +333,7 @@ for method in (Inference.inspect_source, Inference.prepare_input, Inference.pred
     def test_parser_scratch_is_removed_without_deleting_uploads(self):
         self.retain()
         from nmr_input.session import InputSession
+
         discover = InputSession.discover
         directories = []
 

@@ -66,13 +66,10 @@ class ControlledEndpoint:
                 'selection': {
                     'representation_id': 'representation:fixture',
                     'processing': 'as_stored',
-                    'ppm_left': 3.0,
-                    'ppm_right': 0.0,
                     'frequency_mhz': 400.0,
-                    'sampling': 'linear',
-                    'padding_before': 0,
+                    'window': {'center_ppm': 1.5},
                 },
-                'evidence': {'frequency': '400 MHz', 'region': '3 to 0 ppm'},
+                'evidence': {'frequency': '400 MHz', 'region': 'centered at 1.5 ppm'},
             }
         elif isinstance(scripted_call, tuple):
             (tool_name, tool_arguments) = scripted_call
@@ -212,7 +209,7 @@ class InterpretationHistoryTests(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(provider_session.retire)
         job_acknowledgement = SimpleNamespace(start=SimpleNamespace(input=SimpleNamespace(job_ref='job:fixture')))
-        job_instructions = SimpleNamespace(specification_text='Choose one complete MolDeTr input from this source.')
+        job_instructions = SimpleNamespace(specification_text='Choose the spectrum centered at 1.5 ppm.')
         execution_condition = SimpleNamespace(require_execution=lambda: None)
 
         session_result = await provider_session.prepare(

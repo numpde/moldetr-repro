@@ -1,7 +1,7 @@
-Analyse one region per Job from an uploaded, dense, phased, real absorption 1H spectrum. Specify higher and lower ppm bounds and leading padding (for example zero) in the Job instructions. Supply the spectrometer frequency or use evidenced source metadata. Keep coupled spin systems together.
+Analyse one region from an uploaded, dense, phased, real-absorption 1H spectrum. The Job must give either a center shift or explicit higher/lower ppm bounds. For explicit bounds, include the interval in the Job text. Provide the spectrometer frequency or use evidenced source metadata. Keep coupled spin systems together.
 
-The region must lie within the source and be at most 1,200 Hz wide: 1200 / frequency_MHz ppm, or 2.4 ppm at 500 MHz. The provider resamples and zero-pads this region to 6,144 points. An already prepared, calibrated MolDeTr grid may instead be used unchanged with no leading padding.
+Explicit intervals must be fully covered by the source and no wider than 1,200 Hz (1200 / frequency_MHz ppm). The provider resamples and zero-pads to 6,144 points. A center request uses a centered 6,144-point grid at 5.12 points/Hz; the center must be covered, and only grid points outside source coverage are zero-filled. A complete prepared, calibrated grid may be used unchanged.
 
-Example for a 500 MHz source: "Infer multiplets from 8.0 to 6.0 ppm of the processed 1H absorption spectrum; use the source metadata's frequency, linear resampling and zero leading padding."
+At 500 MHz: “Infer multiplets around 7.25 ppm; use the source metadata frequency.” Or: “Infer multiplets from 8.0 to 6.0 ppm; use source frequency, linear resampling and zero leading padding.”
 
-A wider spectrum is not automatically split into regions. Submit a separate Job for each region; results are not combined across regions.
+Submit a separate Job for each region; regions are not combined.

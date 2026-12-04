@@ -31,22 +31,31 @@ from provider_core.validation.errors import ValueRejected
 
 if __package__:
     from model.binding import InputReader
-    from model.wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput
+
+    from model.wire import (
+        CenterWindow,
+        ExplicitWindow,
+        InspectionRequest,
+        InputSelection,
+        PreparationRequest,
+        PreparedInput,
+    )
 else:
     from binding import InputReader
-    from wire import InspectionRequest, InputSelection, PreparationRequest, PreparedInput
+    from wire import CenterWindow, ExplicitWindow, InspectionRequest, InputSelection, PreparationRequest, PreparedInput
 
 
 @dataclass(frozen=True)
 class SelectionEvidence:
-    """Stated reasons for the frequency and region, retained in provenance.
+    """Stated reasons and any exact interval quote, retained in provenance.
 
-    The interpreter adapter establishes these from Job instructions and inspected
-    facts. Recording text here does not independently verify that reasoning.
+    The interpreter adapter checks an interval quote occurs in the original Job
+    text. The remaining rationale records model reasoning, not independent proof.
     """
 
     frequency: str
     region: str
+    interval_quote: str | None = None
 
 
 class JobInput:
@@ -69,7 +78,7 @@ class JobInput:
         contribution,
         operation_policy,
         retirement_seconds,
-        expires_at
+        expires_at,
     ) -> None:
         require_type(acknowledged, AcknowledgedAttempt)
         require_type(reporting, ReportingSettings)
@@ -82,7 +91,13 @@ class JobInput:
         self.diagnostic_secrets = diagnostic_secrets
         self._input_diagnostics: tuple[AttemptDiagnostic, ...] = ()
         self.uploads = uploads
-        self.calls = AnalysisCalls(host=host, contribution=contribution, operation_policy=operation_policy, reporting=reporting)
+
+        self.calls = AnalysisCalls(
+            host=host,
+            contribution=contribution,
+            operation_policy=operation_policy,
+            reporting=reporting
+        )
 
         self.workspace = UploadWorkspace(
             self.calls.source_workspace(expires_at=expires_at),
@@ -127,6 +142,7 @@ class JobInput:
     @property
     def input_diagnostics(self) -> tuple[AttemptDiagnostic, ...]:
         """Retain admitted input failures after their source readers retire."""
+
         return self._input_diagnostics
 
     def _require_open(self):
@@ -153,7 +169,9 @@ class JobInput:
                 self._representations.clear()
                 self._inspected_membership = None
 
-                raise ToolRejected(t'The Job Uploads changed; inspect the current Upload list again. {len(previous)=}, {len(present)=}.') from cause
+                raise ToolRejected(
+                    t'The Job Uploads changed; inspect the current Upload list again. {len(previous)=}, {len(present)=}.'
+                ) from cause
 
     def _sources(self, upload_refs):
         return self.workspace.selection(upload_refs)
@@ -181,7 +199,9 @@ class JobInput:
 
                 self._check_membership(cause=error)
 
-                raise ToolRejected(t'The Upload selection is unavailable; inspect the current Job Uploads and select a readable source.') from error
+                raise ToolRejected(
+                    t'The Upload selection is unavailable; inspect the current Job Uploads and select a readable source.'
+                ) from error
 
             inventory_result = await self._invoke(
                 InputReader.inspect_source,
@@ -202,20 +222,27 @@ class JobInput:
                 requested_upload = Sensitive(upload_ref, Sensitivity.OPERATOR)
                 observed_uploads = Sensitive({source.upload_ref for source in observed_sources}, Sensitivity.OPERATOR)
 
-                self._inspection_failure = ValueRejected(t'Cannot use this inspection: its source references include another Upload; {requested_upload=}, {observed_uploads=}.')
+                self._inspection_failure = ValueRejected(
+                    t'Cannot use this inspection: its source references include another Upload; {requested_upload=}, {observed_uploads=}.'
+                )
 
                 raise self._inspection_failure
 
             self._inspected_membership = self.members
 
             for representation in inventory_result.representations:
-                self._representations[representation.id] = {
-                    source.upload_ref for source in representation.sources
-                }
+                self._representations[representation.id] = {source.upload_ref for source in representation.sources}
 
             return inventory_result
 
-    async def prepare_input(self, selection: InputSelection, *, evidence: SelectionEvidence, require_execution, start_not_after=None):
+    async def prepare_input(
+        self,
+        selection: InputSelection,
+        *,
+        evidence: SelectionEvidence,
+        require_execution,
+        start_not_after=None
+    ):
         async with self._serial:
             self._require_open()
             require_execution()
@@ -242,10 +269,14 @@ class JobInput:
                     # The refreshed membership and inspected representation select
                     # the exact current-Job sources consumed by this worker call.
                     source = AttemptDiagnostic(
-                        self.acknowledged, diagnostic, reporting=self.reporting,
+                        self.acknowledged,
+                        diagnostic,
+                        reporting=self.reporting,
                         diagnostic_secrets=self.diagnostic_secrets,
                     )
+
                     self._input_diagnostics += (source,)
+
                     raise source.tool_rejection(self.acknowledged)
                 case PreparedInput() as prepared_input:
                     prepared_input.provenance['selection_evidence'] = asdict(evidence)
@@ -310,7 +341,17 @@ class InterpretationProblem:
     explanation: str
 
 
-async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_bytes, diagnostic_secrets, require_execution, reporting):
+async def interpret(
+    interpreter,
+    source,
+    *,
+    inputs,
+    not_after,
+    maximum_feedback_bytes,
+    diagnostic_secrets,
+    require_execution,
+    reporting
+):
     """Use SDK turns and typed tools to establish one calibrated input.
 
     The caller owns the opened JobInput and interpreter lifetimes. Only a
@@ -333,10 +374,26 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
     definitions = {
         tool.name: tool
         for tool in (
-            InputToolDefinition(name='list_uploads', description=descriptions['list_uploads'], codec=JsonDataclassCodec.for_type(ListUploads)),
-            InputToolDefinition(name='inspect_source', description=descriptions['inspect_source'], codec=JsonDataclassCodec.for_type(SourceRef)),
-            InputToolDefinition(name='prepare_input', description=descriptions['prepare_input'], codec=JsonDataclassCodec.for_type(InputProposal)),
-            InputToolDefinition(name='report_interpretation_problem', description=descriptions['report_interpretation_problem'], codec=JsonDataclassCodec.for_type(InterpretationProblem)),
+            InputToolDefinition(
+                name='list_uploads',
+                description=descriptions['list_uploads'],
+                codec=JsonDataclassCodec.for_type(ListUploads),
+            ),
+            InputToolDefinition(
+                name='inspect_source',
+                description=descriptions['inspect_source'],
+                codec=JsonDataclassCodec.for_type(SourceRef),
+            ),
+            InputToolDefinition(
+                name='prepare_input',
+                description=descriptions['prepare_input'],
+                codec=JsonDataclassCodec.for_type(InputProposal),
+            ),
+            InputToolDefinition(
+                name='report_interpretation_problem',
+                description=descriptions['report_interpretation_problem'],
+                codec=JsonDataclassCodec.for_type(InterpretationProblem),
+            ),
         )
     }
 
@@ -358,6 +415,17 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
             case InterpretationProblem():
                 raise ModelReportedInterpretationProblem(model_summary=proposal.explanation)
             case InputProposal():
+                if (
+                    isinstance(proposal.selection.window, ExplicitWindow) and
+                    (
+                        proposal.selection.window.sampling == 'linear'
+                    )
+                ):
+                    quoted_interval = proposal.evidence.interval_quote
+
+                    if not ((quoted_interval is not None) and quoted_interval and (quoted_interval in source)):
+                        raise ToolRejected('For an explicit ppm interval, quote the exact interval request in evidence.interval_quote.')
+
                 prepared_input = await inputs.prepare_input(
                     proposal.selection,
                     evidence=proposal.evidence,
@@ -380,10 +448,19 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
                 )
 
                 codec = JsonDataclassCodec.for_type(Inventory)
-                sources = [source.upload_ref for representation in observation.representations for source in representation.sources]
+
+                sources = [
+                    source.upload_ref
+                    for representation in observation.representations
+                    for source in representation.sources
+                ]
 
                 sources.extend(issue.source.upload_ref for issue in observation.issues)
-                diagnostics = [UploadDiagnostic(issue.source.upload_ref, issue.diagnostic) for issue in observation.issues]
+
+                diagnostics = [
+                    UploadDiagnostic(issue.source.upload_ref, issue.diagnostic)
+                    for issue in observation.issues
+                ]
 
         require_current_window()
 
@@ -396,7 +473,9 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
         )
 
         try:
-            return ToolReply(feedback.encode(codec=codec, value=observation, sources=tuple(sources), diagnostics=tuple(diagnostics)))
+            return ToolReply(
+                feedback.encode(codec=codec, value=observation, sources=tuple(sources), diagnostics=tuple(diagnostics))
+            )
         except ModelFeedbackBudgetExceeded as error:
             raise ToolRejected(error, diagnostic_secrets=diagnostic_secrets) from error
 
@@ -404,7 +483,10 @@ async def interpret(interpreter, source, *, inputs, not_after, maximum_feedback_
 
     interpretation = await interpreter.run(
         messages=[{'role': 'system', 'content': prompt}, {'role': 'user', 'content': source}],
-        tools=[tool.definition for tool in definitions.values()],
+        tools=[
+            tool.definition
+            for tool in definitions.values()
+        ],
         dispatch=dispatch,
         not_after=not_after,
     )

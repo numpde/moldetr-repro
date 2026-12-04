@@ -1,4 +1,5 @@
 """Actual JobInput fixed expiry through an installed native SDK worker, without Torch."""
+
 import asyncio
 import pathlib
 import os
@@ -13,7 +14,7 @@ from dataclasses import replace
 
 from nmr_diagnostics import Sensitivity, render
 from provider_core.conversation import ToolRejected
-from wire import InputSelection
+from wire import ExplicitWindow, InputSelection
 from job_input import SelectionEvidence
 from provider_core.hosting import OperationPolicy
 from provider_core.process_host import ProcessExecutionHost
@@ -32,7 +33,7 @@ from binding import InputReader
 
 class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
     async def check_expiry(self, *, blocked):
-        torch_was_loaded = 'torch' in sys.modules
+        torch_was_loaded = ('torch' in sys.modules)
 
         with TemporaryDirectory(prefix='moldetr-expiry-proof-') as temporary:
             root = pathlib.Path(temporary)
@@ -48,34 +49,34 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
 
             runner = subprocess.Popen(
                 [
-                sys.executable,
-                '-B',
-                '-m',
-                'provider_core.runner',
-                '--role',
-                'moldetr-input-proof',
-                '--socket',
-                str(socket),
-                '--scratch',
-                str(scratch),
-                '--status-directory',
-                str(status),
-                '--owner-session-lifetime',
-                '--source-cache',
-                '--startup-seconds',
-                '10',
-                '--terminate-seconds',
-                '.2',
-                '--kill-seconds',
-                '1',
-                '--cleanup-seconds',
-                '1',
-                '--',
-                sys.executable,
-                '-B',
-                str(pathlib.Path(__file__).with_name('input_fixture.py')),
-            ],
-                stdin=subprocess.DEVNULL
+                    sys.executable,
+                    '-B',
+                    '-m',
+                    'provider_core.runner',
+                    '--role',
+                    'moldetr-input-proof',
+                    '--socket',
+                    str(socket),
+                    '--scratch',
+                    str(scratch),
+                    '--status-directory',
+                    str(status),
+                    '--owner-session-lifetime',
+                    '--source-cache',
+                    '--startup-seconds',
+                    '10',
+                    '--terminate-seconds',
+                    '.2',
+                    '--kill-seconds',
+                    '1',
+                    '--cleanup-seconds',
+                    '1',
+                    '--',
+                    sys.executable,
+                    '-B',
+                    str(pathlib.Path(__file__).with_name('input_fixture.py')),
+                ],
+                stdin=subprocess.DEVNULL,
             )
 
             host = None
@@ -86,11 +87,27 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 async with asyncio.timeout(10):
                     while not socket.exists():
                         self.assertIsNone(runner.poll())
-                        await asyncio.sleep(.02)
+                        await asyncio.sleep(0.02)
 
                 identity = lease.stat()
-                session = RunnerSession(socket, role='moldetr-input-proof', expected_lock_identity=(identity.st_dev, identity.st_ino), startup_seconds=10, retirement_seconds=3)
-                host = ProcessExecutionHost(session=session, input_bytes=1048576, result_bytes=1048576, state_values=1, progress_records=1, initialization_seconds=10, retirement_seconds=.2)
+
+                session = RunnerSession(
+                    socket,
+                    role='moldetr-input-proof',
+                    expected_lock_identity=(identity.st_dev, identity.st_ino),
+                    startup_seconds=10,
+                    retirement_seconds=3,
+                )
+
+                host = ProcessExecutionHost(
+                    session=session,
+                    input_bytes=1048576,
+                    result_bytes=1048576,
+                    state_values=1,
+                    progress_records=1,
+                    initialization_seconds=10,
+                    retirement_seconds=0.2,
+                )
 
                 await host.__aenter__()
                 witness = root / 'read-started'
@@ -125,7 +142,7 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                 if blocked:
                     async with asyncio.timeout(1.5):
                         while not witness.exists():
-                            await asyncio.sleep(.01)
+                            await asyncio.sleep(0.01)
 
                     child_pid = int(witness.read_text())
 
@@ -144,15 +161,30 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     original_analysis = inputs.calls
                     representation = inventory.representations[0]
                     evidence = SelectionEvidence('Explicit 400 MHz fixture.', 'Explicit 3 to 0 ppm fixture.')
-                    rejected_selection = InputSelection(representation.id, 'as_stored', 3., 0., -9876., 'linear', 0)
+
+                    rejected_selection = InputSelection(
+                        representation.id,
+                        'as_stored',
+                        -9876.0,
+                        ExplicitWindow(3.0, 0.0, 'linear', 0)
+                    )
 
                     with self.assertRaises(ToolRejected) as rejected:
-                        await inputs.prepare_input(rejected_selection, evidence=evidence, require_execution=lambda: None)
+                        await inputs.prepare_input(
+                            rejected_selection,
+                            evidence=evidence,
+                            require_execution=lambda: None
+                        )
 
                     self.assertNotIn('-9876', str(rejected.exception))
                     self.assertIsNotNone(rejected.exception.error.origin)
                     self.assertEqual(frozenset({rejected.exception.error.origin}), rejected.exception.input_origins)
-                    self.assertEqual(inputs.input_diagnostics[-1].failure_snapshot.occurrence, rejected.exception.error.occurrence)
+
+                    self.assertEqual(
+                        inputs.input_diagnostics[-1].failure_snapshot.occurrence,
+                        rejected.exception.error.occurrence
+                    )
+
                     feedback = render(
                         rejected.exception.error,
                         allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.INPUT}),
@@ -160,14 +192,29 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                     self.assertIn('frequency_mhz=-9876.0', feedback)
-                    valid_selection = InputSelection(representation.id, 'as_stored', 3., 0., 400., 'linear', 0)
-                    prepared = await inputs.prepare_input(valid_selection, evidence=evidence, require_execution=lambda: None)
+
+                    valid_selection = InputSelection(
+                        representation.id,
+                        'as_stored',
+                        400.0,
+                        ExplicitWindow(3.0, 0.0, 'linear', 0)
+                    )
+
+                    prepared = await inputs.prepare_input(
+                        valid_selection,
+                        evidence=evidence,
+                        require_execution=lambda: None
+                    )
 
                     self.assertEqual(len(prepared.prediction_input.amplitudes), 6144)
                     self.assertIs(inputs.calls, original_analysis)
 
                     with self.assertRaises(ModelWindowExpired):
-                        await inputs.inspect_source('upload:fixture', require_execution=lambda: None, start_not_after=time.monotonic() - 1)
+                        await inputs.inspect_source(
+                            'upload:fixture',
+                            require_execution=lambda: None,
+                            start_not_after=time.monotonic() - 1
+                        )
 
                     await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
                     self.assertEqual(uploads.transfers, 1)
@@ -180,7 +227,11 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                         inputs.workspace.require_available(selection=files)
 
                     with self.assertRaises(UploadInputRejected):
-                        await inputs.calls.invoke(method=InputReader.inspect_source, scientific_input=InspectionRequest(files, 'upload:fixture'), require_execution=require_current_files)
+                        await inputs.calls.invoke(
+                            method=InputReader.inspect_source,
+                            scientific_input=InspectionRequest(files, 'upload:fixture'),
+                            require_execution=require_current_files,
+                        )
 
                     with self.assertRaises(ToolRejected):
                         await inputs.inspect_source('upload:fixture', require_execution=lambda: None)
@@ -189,7 +240,15 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(uploads.transfers, 2)
                     self.assertIs(inputs.calls, original_analysis)
                     await self.check_failed_grant_reconciliation(inputs, uploads, valid_selection, evidence)
-                    print({'expired_unstarted_call_reused_same_analysis': True, 'stale_selection_rejected_before_submit': True, 'changed_member_reacquired': True}, flush=True)
+
+                    print(
+                        {
+                            'expired_unstarted_call_reused_same_analysis': True,
+                            'stale_selection_rejected_before_submit': True,
+                            'changed_member_reacquired': True,
+                        },
+                        flush=True,
+                    )
 
                 async with asyncio.timeout_at(expires_at + 1):
                     await inputs.workspace.wait_closed()
@@ -217,7 +276,16 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                     os.kill(child_pid, 0)
 
                 self.assertEqual('torch' in sys.modules, torch_was_loaded)
-                print({'blocked': blocked, 'removed_before_deadline': True, 'post_expiry_dispatch_denied': True, 'native_returncode': None if session.retirement is None else session.retirement.returncode}, flush=True)
+
+                print(
+                    {
+                        'blocked': blocked,
+                        'removed_before_deadline': True,
+                        'post_expiry_dispatch_denied': True,
+                        'native_returncode': None if session.retirement is None else session.retirement.returncode,
+                    },
+                    flush=True,
+                )
             finally:
                 if inputs is not None:
                     unreported = inputs.calls.unreported_failure
@@ -304,7 +372,11 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
 
         await inputs.inspect_source(uploads.member.upload_ref, require_execution=lambda: None)
         self.assertEqual(uploads.transfers, before + 1)
-        print({'failed_grant_membership_reconciled': True, 'old_representation_requires_reinspection': True}, flush=True)
+
+        print(
+            {'failed_grant_membership_reconciled': True, 'old_representation_requires_reinspection': True},
+            flush=True
+        )
 
     async def test_idle_expiry_preserves_warm_host(self):
         await self.check_expiry(blocked=False)

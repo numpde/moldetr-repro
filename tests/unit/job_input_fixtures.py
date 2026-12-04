@@ -29,26 +29,45 @@ from job_input import JobInput, SelectionEvidence
 from wire import InputSelection
 
 
-def acknowledged_job(job_ref: str = 'job:fixture', *, specification: bytes = b'Use the proton spectrum at 400 MHz from 3 to 0 ppm.') -> AcknowledgedAttempt:
+def acknowledged_job(
+    job_ref: str = 'job:fixture',
+    *,
+    specification: bytes = b'Use the proton spectrum at 400 MHz from 3 to 0 ppm.'
+) -> AcknowledgedAttempt:
     """Admit a contained Job fixture through the public SDK START contract."""
-    identity = FeedInputFacts(job_ref, INPUT_SCHEMA, 'sha256:' + hashlib.sha256(specification).hexdigest(), len(specification))
+
+    identity = FeedInputFacts(
+        job_ref,
+        INPUT_SCHEMA,
+        'sha256:' + hashlib.sha256(specification).hexdigest(),
+        len(specification)
+    )
+
     scope = RecoveryScope('https://api.example.test', 'provider:moldetr-fixture', 'moldetr', 'fixture-generation')
     analysis_kind = 'multiplets_from_1h_spectrum'
     attempt_key = 'moldetr-fixture:' + hashlib.sha256(job_ref.encode()).hexdigest()
     pending = StartPending(scope, analysis_kind, identity, start_body(job_ref, attempt_key))
+
     started = read_start(
-        json.dumps({
-            'schema_id': 'nmr.provider.execution_attempt_start_response.v1',
-            'execution_attempt_ref': 'execution_attempt:sha256:' + hashlib.sha256(job_ref.encode()).hexdigest(),
-            'job_ref': job_ref,
-            'analysis_kind_ref': analysis_kind,
-            'provider_ref': scope.provider_ref,
-            'state': 'in_progress',
-            'started_at': '2026-10-18T00:00:00Z',
-            'replayed': False,
-        }).encode(),
-        job_ref=job_ref, analysis_kind_ref=analysis_kind, provider_ref=scope.provider_ref,
+        json
+        .dumps(
+            {
+                'schema_id': 'nmr.provider.execution_attempt_start_response.v1',
+                'execution_attempt_ref': 'execution_attempt:sha256:' + hashlib.sha256(job_ref.encode()).hexdigest(),
+                'job_ref': job_ref,
+                'analysis_kind_ref': analysis_kind,
+                'provider_ref': scope.provider_ref,
+                'state': 'in_progress',
+                'started_at': '2026-10-18T00:00:00Z',
+                'replayed': False,
+            }
+        )
+        .encode(),
+        job_ref=job_ref,
+        analysis_kind_ref=analysis_kind,
+        provider_ref=scope.provider_ref,
     )
+
     return acknowledge_start(pending, started)
 
 
@@ -207,7 +226,12 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         )
 
         self.addAsyncCleanup(self.inputs.retire)
-        self.evidence = SelectionEvidence('Job specifies a 400 MHz spectrometer.', 'Job requests 3 to 0 ppm.')
+
+        self.evidence = SelectionEvidence(
+            'Job specifies a 400 MHz spectrometer.',
+            'Job requests 3 to 0 ppm.',
+            'from 3 to 0 ppm',
+        )
 
         await self.inputs.open()
 
@@ -235,7 +259,9 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         inventory_result = await self.inspect_source()
         (representation,) = inventory_result.representations
 
-        return InputSelection(representation.id, 'as_stored', 3.0, 0.0, 400.0, 'linear', 0)
+        from wire import ExplicitWindow
+
+        return InputSelection(representation.id, 'as_stored', 400.0, ExplicitWindow(3.0, 0.0, 'linear', 0))
 
     async def prepare_input(self, selection, evidence=None):
         return await self.inputs.prepare_input(

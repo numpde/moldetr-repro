@@ -18,7 +18,7 @@ the caller select an exact representation. Then call:
 
 ```python
 from model.input import prepare_selection
-from model.wire import InputSelection, PredictionBatch
+from model.wire import CenterWindow, ExplicitWindow, InputSelection, PredictionBatch
 
 prepared = prepare_selection(
     session, access,
@@ -26,15 +26,31 @@ prepared = prepare_selection(
     selection=InputSelection(
         representation_id=selected_id,
         processing="as_stored",
-        ppm_left=8.0, ppm_right=6.0, frequency_mhz=500.0,
-        sampling="linear", padding_before=512,
+        frequency_mhz=500.0,
+        window=ExplicitWindow(
+            ppm_left=8.0, ppm_right=6.0, sampling="linear", padding_before=512,
+        ),
     ),
 )
 batch = PredictionBatch(requests=[prepared.prediction_input])
 ```
 
-The region and spectrometer frequency are explicit inputs. Choose a region that
-keeps coupled spin systems together. Sampling modes are:
+The region request and spectrometer frequency are explicit inputs. Choose a
+region that keeps coupled spin systems together. A location request uses the
+separate center window:
+
+```python
+window=CenterWindow(center_ppm=7.25)
+```
+
+This always uses a 6144-point grid at 5.12 points/Hz. For frequency `f` MHz
+and requested center `c` ppm, the sample spacing is `1 / (5.12 * f)` ppm and
+the actual first and last sample coordinates are `c ± (6143 / 2) / (5.12 * f)`.
+Only grid points outside the measured source coverage are zero-filled; all
+in-coverage points are interpolated. The center must be within measured source
+coverage and at least two grid points must overlap the source.
+
+An explicit interval uses `ExplicitWindow` and the following sampling modes:
 
 - `linear`: interpolate a fully covered region of at most 1200 Hz at 5.12
   points/Hz. It uses `round(width_hz * 5.12)` samples starting at the high-ppm
@@ -49,9 +65,15 @@ spectra or `auto` for supported FIDs. Magnitude output is rejected because
 MolDeTr expects real absorption data. Noise injection and min-max normalization
 remain in the upstream model implementation.
 
-`make test/unit DOCKER_CONTEXT=<context>` checks preparation against an analytic
-signal and the existing experimental S10 ROI, including equality with upstream
-normalization. It reads only numeric NPZ members with object loading disabled.
+For explicit linear intervals, the interpreter must also quote the exact Job
+request in `evidence.interval_quote`; the quote is checked against the original
+Job text before worker dispatch. The interval endpoints remain the interpreter's
+semantic selection and are not inferred from the quote.
+
+`make test/unit DOCKER_CONTEXT=<context>` checks preparation against analytic
+signals, centered-window boundaries and the existing experimental S10 ROI,
+including equality with upstream normalization. It reads only numeric NPZ
+members with object loading disabled.
 The spectrum is retained in [`tests/fixtures`](tests/fixtures/README.md), with its
 source, checksum and CC BY 4.0 attribution.
 

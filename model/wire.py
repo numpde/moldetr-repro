@@ -19,8 +19,32 @@ class InspectionRequest:
     """Inspect one Upload or exact archive member within this analysis."""
 
     sources: UploadFileSet
-    upload_ref: str  # repo-check: allow-identifier-type -- Opaque API Upload identity resolved through verified SDK snapshots.
+
+    upload_ref: (
+        str  # repo-check: allow-identifier-type -- Opaque API Upload identity resolved through verified SDK snapshots.
+    )
+
     member: str | None = None
+
+
+@dataclass
+class ExplicitWindow:
+    """A Job-requested interval with explicit sampling and padding choices."""
+
+    ppm_left: float
+    ppm_right: float
+    sampling: Literal['as_stored', 'linear']
+    padding_before: int
+
+
+@dataclass
+class CenterWindow:
+    """A fixed-width, 6144-point model grid centered at a requested shift."""
+
+    center_ppm: float
+
+
+WindowSelection = ExplicitWindow | CenterWindow
 
 
 @dataclass
@@ -33,11 +57,8 @@ class InputSelection:
 
     representation_id: str  # repo-check: allow-identifier-type -- nmr-input owns and verifies this opaque source-bound selection token.
     processing: Literal['as_stored', 'auto']
-    ppm_left: float
-    ppm_right: float
     frequency_mhz: float
-    sampling: Literal['as_stored', 'linear']
-    padding_before: int
+    window: WindowSelection
     noise_seed: int = 0
     noise_frac: float = 0.005
     threshold: float = 0.3

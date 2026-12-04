@@ -42,18 +42,20 @@ class ApplicationCase(JobInputCase):
             self.events.append('input_exit')
 
         async def conduct_interpretation(*, messages, tools, dispatch, not_after):
-            inspected = await dispatch('inspect_source', {'upload_ref': self.uploads.member.upload_ref}, not_after=not_after)
+            inspected = await dispatch(
+                'inspect_source',
+                {'upload_ref': self.uploads.member.upload_ref},
+                not_after=not_after
+            )
+
             inventory = feedback_document(inspected.value)
 
             proposal = {
                 'selection': {
                     'representation_id': inventory['representations'][0]['id'],
                     'processing': 'as_stored',
-                    'ppm_left': 3.,
-                    'ppm_right': 0.,
-                    'frequency_mhz': 400.,
-                    'sampling': 'linear',
-                    'padding_before': 0,
+                    'frequency_mhz': 400.0,
+                    'window': {'ppm_left': 3.0, 'ppm_right': 0.0, 'sampling': 'linear', 'padding_before': 0},
                 },
                 'evidence': asdict(self.evidence),
             }
@@ -78,7 +80,11 @@ class ApplicationCase(JobInputCase):
         # JobInputCase opens the real SDK fixture; production Session owns open.
         self.inputs.open = AsyncMock()
 
-        self.instructions = VerifiedJobInput(self.acknowledged.start.input, b'Use the proton spectrum at 400 MHz from 3 to 0 ppm.')
+        self.instructions = VerifiedJobInput(
+            self.acknowledged.start.input,
+            b'Use the proton spectrum at 400 MHz from 3 to 0 ppm.'
+        )
+
         self.condition = SimpleNamespace(require_execution=self.require_execution)
 
     async def prepare_application(self):
@@ -90,39 +96,59 @@ class ApplicationCase(JobInputCase):
 
         async def complete(messages: list[dict], tools: list[dict], *, not_after: float) -> dict:
             requests.append(deepcopy(messages))
+
             if len(requests) == 1:
-                name, arguments = 'inspect_source', {'upload_ref': self.uploads.member.upload_ref}
+                (name, arguments) = ('inspect_source', {'upload_ref': self.uploads.member.upload_ref})
             else:
                 inspection = next(item['content'] for item in messages if item.get('role') == 'tool')
                 inventory = json.loads(inspection)['value']
+
                 self.assertIn('representations', inventory)
                 name = 'prepare_input'
+
                 arguments = {
                     'selection': {
                         'representation_id': inventory['representations'][0]['id'],
-                        'processing': 'as_stored', 'ppm_left': ppm_left, 'ppm_right': 0.,
-                        'frequency_mhz': 400., 'sampling': 'linear', 'padding_before': 0,
+                        'processing': 'as_stored',
+                        'frequency_mhz': 400.0,
+                        'window': {'ppm_left': ppm_left, 'ppm_right': 0.0, 'sampling': 'linear', 'padding_before': 0},
                     },
                     'evidence': asdict(self.evidence),
                 }
-            return {'role': 'assistant', 'tool_calls': [{
-                'id': f'call-{len(requests)}', 'type': 'function',
-                'function': {'name': name, 'arguments': json.dumps(arguments)},
-            }]}
+
+            return {
+                'role': 'assistant',
+                'tool_calls': [
+                    {
+                        'id': f'call-{len(requests)}',
+                        'type': 'function',
+                        'function': {'name': name, 'arguments': json.dumps(arguments)},
+                    }
+                ],
+            }
 
         model = SimpleNamespace(
             identity=b'{"configuration_id":"fixture","model":"fixture","configuration_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}',
-            complete=complete, retire=AsyncMock(), retirement_confirmed=True,
+            complete=complete,
+            retire=AsyncMock(),
+            retirement_confirmed=True,
         )
-        settings = InterpreterSettings((lambda **grant: model,), policy={
-            'interpretation_budget_seconds': 10,
-            'reject_combined_messages_and_tools_over_bytes': 262144,
-            'end_model_visit_after_turns': 3,
-            'end_model_visit_after_rejections': 2,
-            'total_http_attempts_per_turn': 1,
-            'connection_timeout_seconds': 1,
-            'retain_history_up_to_bytes': 262144,
-            'retain_history_up_to_records': 16,
-        }, secrets=self.application.diagnostic_secrets)
+
+        settings = InterpreterSettings(
+            (lambda **grant: model,),
+            policy={
+                'interpretation_budget_seconds': 10,
+                'reject_combined_messages_and_tools_over_bytes': 262144,
+                'end_model_visit_after_turns': 3,
+                'end_model_visit_after_rejections': 2,
+                'total_http_attempts_per_turn': 1,
+                'connection_timeout_seconds': 1,
+                'retain_history_up_to_bytes': 262144,
+                'retain_history_up_to_records': 16,
+            },
+            secrets=self.application.diagnostic_secrets,
+        )
+
         self.application.new_interpreter = settings.new_interpreter
+
         return requests
