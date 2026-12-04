@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,25 @@ log = logging.getLogger(__name__)
 def digest(path):
     with path.open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+def _acquisition_retired(receipt_path: Path) -> bool:
+    """Admit only the scope's exact operator-owned completion receipt."""
+
+    try:
+        receipt_descriptor = os.open(receipt_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+        with os.fdopen(receipt_descriptor, 'rb') as receipt_stream:
+            receipt_metadata = os.fstat(receipt_stream.fileno())
+
+            return (
+                stat.S_ISREG(receipt_metadata.st_mode) and
+                (receipt_metadata.st_uid == os.getuid()) and
+                (receipt_stream.read(9) == b'retired\n')
+            )
+    except OSError:
+        # Unreadable receipts cannot authorize publication; preserve uncertainty.
+        return False
 
 
 class Build:
@@ -224,42 +244,84 @@ class Build:
             + ['--entrypoint', 'python', image]
         )
 
-    def acquisition_command(self, image, mounts, arguments, writable_pool=False):
+    def acquisition_command(
+        self,
+        image_identity: str,
+        mounted_inputs: list[tuple[Path, str]],
+        application_arguments: list[str],
+        *,
+        writable_pool: bool = False,
+        retired_receipt: Path | None = None,
+    ) -> list[str]:
+        """Project the existing acquisition gateway and optional retirement receipt."""
+
         if self.proxy is None:
-            raise ValueError('Acquisition requires explicit PROXY_URL=<url> or PROXY_URL=none')
+            raise ValueError('Acquisition requires explicit PROXY_URL=<interface-or-url> or PROXY_URL=none')
 
         return [
             'bash',
             str(ROOT / 'make/bootstrap/acquisition/tools/acquire.sh'),
             self.host,
-            image,
+            image_identity,
             self.proxy,
-            *self.container_options(mounts, writable_pool),
+            *([] if retired_receipt is None else ['--retired-receipt', str(retired_receipt)]),
+            *self.container_options(mounted_inputs, writable_pool),
             '--entrypoint',
             'python',
             '--',
-            *arguments,
+            *application_arguments,
         ]
 
-    def wheelhouse_tool(self, image, stage, *arguments, online=False, scratch=None):
+    def wheelhouse_tool(
+        self,
+        image_identity: str,
+        captured_inputs: Path,
+        *tool_arguments: str,
+        online: bool = False,
+        scratch: Path | None = None,
+        retired_receipt: Path | None = None,
+    ) -> str:
         """Run the captured tool for the selected target while streaming progress to stderr."""
-        mounts = [(self.pool, '/pool'), (stage, '/stage')]
+        wheel_mounts = [(self.pool, '/pool'), (captured_inputs, '/stage')]
 
-        application = [
+        wheel_command = [
             '-B',  # Keep bytecode out of captured source mounts.
             '/stage/wheelhouse.pyz',  # Run the captured independently pinned tool.
-            *arguments,  # Pass the caller's complete lock operation unchanged.
+            *tool_arguments,  # Pass the caller's complete lock operation unchanged.
         ]
 
         if online:
+            if retired_receipt is None:
+                raise ValueError('Online Wheelhouse operations require their own retained retirement receipt')
+
             if scratch is not None:
-                mounts.append((scratch, '/scratch'))
+                wheel_mounts.append((scratch, '/scratch'))
 
-            command = self.acquisition_command(image, mounts, application, writable_pool=(arguments[0] == 'acquire'))
+            worker_command = self.acquisition_command(
+                image_identity,
+                wheel_mounts,
+                wheel_command,
+                writable_pool=(tool_arguments[0] == 'acquire'),
+                retired_receipt=retired_receipt,
+            )
         else:
-            command = self.container(image, mounts, scratch=scratch) + application
+            worker_command = self.container(image_identity, wheel_mounts, scratch=scratch) + wheel_command
 
-        return self.run(command, stdout=subprocess.PIPE, text=True).stdout
+        try:
+            return self.run(worker_command, stdout=subprocess.PIPE, text=True).stdout
+        except subprocess.CalledProcessError as acquisition_failure:
+            if not (online and _acquisition_retired(retired_receipt)):
+                raise
+
+            try:
+                complete_run(ROOT, captured_inputs.parent, {'exit_status': acquisition_failure.returncode}, 'failure')
+            except BaseException as publication_failure:
+                raise BaseExceptionGroup(
+                    'Acquisition and failure-record completion both failed',
+                    (acquisition_failure, publication_failure),
+                ) from None
+
+            raise
 
     def prepare_lock_image(self, target):
         log.info('Preparing the dependency resolver image')
@@ -343,7 +405,9 @@ class Build:
 
             prepared = []
 
-            for (package, source) in project_declaration['tool']['wheelhouse'].get('sources', {}).items():
+            for (source_index, (package, source)) in enumerate(
+                project_declaration['tool']['wheelhouse'].get('sources', {}).items()
+            ):
                 if (not isinstance(source, dict)) or ('sha256' not in source):
                     continue
 
@@ -358,6 +422,7 @@ class Build:
                     '--pool',  # Publish only verified immutable wheel bytes.
                     '/pool',  # Retain already verified unchanged wheels across later updates.
                     online=True,
+                    retired_receipt=run / 'logs' / f'prepare-{source_index}.retired',
                 )
 
                 prepared.append({'package': package, 'sha256': source['sha256'], 'result': json.loads(result)})
@@ -395,6 +460,7 @@ class Build:
                 '/pool',  # Keep the pool read-only during metadata-only resolution.
                 online=True,
                 scratch=scratch,
+                retired_receipt=run / 'logs/lock.retired',
             )
 
             resolved = json.loads((scratch / 'pylock.toml').read_text())
@@ -448,6 +514,7 @@ class Build:
                 '--pool',  # Publish verified wheels to the selected shared pool.
                 '/pool',  # Preserve existing conflicting bytes instead of replacing them.
                 online=True,
+                retired_receipt=run / 'logs/acquire.retired',
             )
 
         log.info('Checking complete %s wheel selection offline', profile)
