@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from dataclasses import replace
 
+from nmr_diagnostics import Sensitivity, render
 from provider_core.conversation import ToolRejected
 from wire import InputSelection
 from job_input import SelectionEvidence
@@ -149,7 +150,16 @@ class NativeInputExpiryTests(unittest.IsolatedAsyncioTestCase):
                         await inputs.prepare_input(rejected_selection, evidence=evidence, require_execution=lambda: None)
 
                     self.assertNotIn('-9876', str(rejected.exception))
-                    self.assertEqual(rejected.exception.input_origins, frozenset())
+                    self.assertIsNotNone(rejected.exception.error.origin)
+                    self.assertEqual(frozenset({rejected.exception.error.origin}), rejected.exception.input_origins)
+                    self.assertEqual(inputs.input_diagnostics[-1].failure_snapshot.occurrence, rejected.exception.error.occurrence)
+                    feedback = render(
+                        rejected.exception.error,
+                        allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.INPUT}),
+                        origins=rejected.exception.input_origins,
+                    )
+
+                    self.assertIn('frequency_mhz=-9876.0', feedback)
                     valid_selection = InputSelection(representation.id, 'as_stored', 3., 0., 400., 'linear', 0)
                     prepared = await inputs.prepare_input(valid_selection, evidence=evidence, require_execution=lambda: None)
 
