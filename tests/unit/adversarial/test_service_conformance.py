@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, AsyncIterator, Callable
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -39,6 +39,8 @@ from job_input_fixtures import AcquiredSources, JobInputCase
 from wire import PredictionResult
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
     from httpx import Request
 
 
@@ -147,9 +149,12 @@ class ServiceFixture:
     def __init__(self) -> None:
         self.job_specifications = {
             "job:refused": b"Use the proton spectrum at 400 MHz from 3 to 0 ppm.",
+            "job:reported": b"Choose a proton spectrum if these instructions identify one.",
             "job:following": b"For the later analysis, use the proton spectrum at 400 MHz from 3 to 0 ppm.",
         }
 
+        self.reported_problem = "MODEL-REPORTED-CHOICE: the instructions do not choose a proton spectrum."
+        self.initial_model_contexts: dict[str, str] = {}
         self.started: list[str] = []
         self.events: list[tuple[str, str]] = []
         self.attempts: dict[str, str] = {}
@@ -223,14 +228,16 @@ class ServiceFixture:
 
     def model_settings(self, job_ref: str) -> InterpreterSettings:
         ppm_left = 4.0 if job_ref == "job:refused" else 3.0
+        service_fixture = self
 
         class ModelEndpoint:
             def __init__(self) -> None:
                 """Track one controlled model visit."""
                 self.turns = 0
-                self.retirement_confirmed = True
+                self.retirement_confirmed = False
                 self.identity = b'{"configuration_id":"fixture","model":"controlled","configuration_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'
 
+            # The SDK ModelEndpoint port supplies messages and tools positionally.
             async def complete(
                 self,
                 messages: list[dict[str, object]],
@@ -238,14 +245,23 @@ class ServiceFixture:
                 *,
                 not_after: float
             ) -> dict[str, object]:
-                """Inspect the actual input then submit one bounded selection."""
+                """Report an obstacle or inspect actual input before selecting it."""
 
                 if not (time.monotonic() < not_after):
                     raise AssertionError("Controlled model response exceeded its admitted deadline.")
 
+                if not (self.retirement_confirmed is False):
+                    raise AssertionError("A retired fixture model visit cannot accept another request.")
+
                 self.turns += 1
 
                 if self.turns == 1:
+                    service_fixture.initial_model_contexts[job_ref] = json.dumps(messages)
+
+                if job_ref == "job:reported":
+                    tool_name = "report_interpretation_problem"
+                    tool_arguments = {"explanation": service_fixture.reported_problem}
+                elif self.turns == 1:
                     tool_name = "inspect_source"
                     tool_arguments = {"upload_ref": "upload:fixture"}
                 else:
@@ -277,10 +293,12 @@ class ServiceFixture:
                         },
                     }
 
-                available = {item["function"]["name"] for item in tools}
+                advertised_tools = {item["function"]["name"] for item in tools}
 
-                if tool_name not in available:
+                if not (tool_name in advertised_tools):
                     raise AssertionError(f"Controlled model selected an unadvertised tool: {tool_name!r}.")
+
+                service_fixture.events.append((tool_name, job_ref))
 
                 return {
                     "role": "assistant",
@@ -296,6 +314,8 @@ class ServiceFixture:
             async def retire(self) -> None:
                 """Confirm that this controlled endpoint holds no external resource."""
                 self.retirement_confirmed = True
+
+                service_fixture.events.append(("model_retired", job_ref))
 
         endpoint = ModelEndpoint()
 
@@ -323,7 +343,7 @@ class ServiceBoundaryConformanceTests(JobInputCase):
     """
 
     async def test_refusal_is_durably_accepted_before_following_job_succeeds(self) -> None:
-        """Run two signed SDK Attempts through real Mol Session and reader owners."""
+        """Run reader refusal, model report and success through the same SDK service."""
         await self.inputs.retire()
 
         temporary = Path(self.enterContext(TemporaryDirectory()))
@@ -346,7 +366,7 @@ class ServiceBoundaryConformanceTests(JobInputCase):
             local_acceptances.append(outcome)
             service_fixture.events.append(("accepted", outcome.job_ref))
 
-            if len(local_acceptances) == 2:
+            if len(local_acceptances) == len(service_fixture.job_specifications):
                 stopping.set()
 
         def on_delivery_failure(error: BaseException, facts: dict[str, object]) -> None:
@@ -401,7 +421,10 @@ class ServiceBoundaryConformanceTests(JobInputCase):
         def new_delivery() -> SharedDeliveryClient:
             return SharedDeliveryClient(delivery_endpoint, publication, exchange_seconds=2, retirement_seconds=1)
 
-        reporting = ReportingSettings()
+        reporting_configuration = ReportingSettings().as_config()
+
+        reporting_configuration["diagnostics"]["job"].append("external")
+        reporting = ReportingSettings.from_config(reporting_configuration)
         batches = ServiceBatchOwner(service_fixture)
 
         @asynccontextmanager
@@ -413,14 +436,8 @@ class ServiceBoundaryConformanceTests(JobInputCase):
             job_ref = acknowledged.start.input.job_ref
             service_fixture.current_job_ref = job_ref
 
-            if job_ref == "job:following":
-                first_workspace = next(
-                    input_owner.workspace.directory
-                    for input_owner in service_fixture.retained_inputs
-                    if input_owner.acknowledged.start.input.job_ref == "job:refused"
-                )
-
-                self.assertFalse(first_workspace.exists())
+            for previous_input in service_fixture.retained_inputs:
+                self.assertFalse(previous_input.workspace.directory.exists())
 
             uploads = AcquiredSources()
             uploads.job_ref = job_ref
@@ -497,19 +514,39 @@ class ServiceBoundaryConformanceTests(JobInputCase):
 
         self.assertTrue(service.shutdown_ready)
         self.assertEqual([], delivery_failures)
-        self.assertEqual(["job:refused", "job:following"], service_fixture.started)
+        self.assertEqual(["job:refused", "job:reported", "job:following"], service_fixture.started)
 
         self.assertLess(
             service_fixture.events.index(("accepted", "job:refused")),
+            service_fixture.events.index(("start", "job:reported")),
+        )
+
+        self.assertLess(
+            service_fixture.events.index(("accepted", "job:reported")),
             service_fixture.events.index(("start", "job:following")),
         )
 
-        self.assertEqual(2, len(local_acceptances))
+        self.assertEqual(3, len(local_acceptances))
+        self.assertEqual(3, len({accepted_outcome.execution_attempt_ref for accepted_outcome in local_acceptances}))
         self.assertGreater(len(service_fixture.signed_routes), 2)
         self.assertEqual(["job:following"], batches.prepared_jobs)
         self.assertEqual(1, batches.executions)
-        self.assertEqual(2, len(service_fixture.retained_inputs))
+        self.assertEqual(3, len(service_fixture.retained_inputs))
         self.assertTrue(all(input_owner.uploads.retired for input_owner in service_fixture.retained_inputs))
+
+        for job_ref in service_fixture.job_specifications:
+            self.assertIn(("model_retired", job_ref), service_fixture.events)
+
+        reported_tools = [
+            model_event
+            for (model_event, job_ref) in service_fixture.events
+            if
+            (job_ref == "job:reported") and
+            (model_event in {"inspect_source", "prepare_input", "report_interpretation_problem"})
+        ]
+
+        self.assertEqual(["report_interpretation_problem"], reported_tools)
+        self.assertNotIn(service_fixture.reported_problem, service_fixture.initial_model_contexts["job:following"])
 
         self.assertFalse(
             any(
@@ -531,15 +568,54 @@ class ServiceBoundaryConformanceTests(JobInputCase):
         self.addCleanup(queue.close)
         rows = queue.inventory(service_fixture.api_origin, service_fixture.provider_ref)
 
-        self.assertEqual(2, len(rows))
+        self.assertEqual(3, len(rows))
 
         self.assertEqual(
-            {"job:refused": TerminalOperation.FAIL.value, "job:following": TerminalOperation.COMPLETE.value},
+            {
+                "job:refused": TerminalOperation.FAIL.value,
+                "job:reported": TerminalOperation.FAIL.value,
+                "job:following": TerminalOperation.COMPLETE.value,
+            },
             {
                 row["job_ref"]: row["operation"]
                 for row in rows
             },
         )
+
+        stored_outcomes = {stored_outcome["job_ref"]: stored_outcome for stored_outcome in rows}
+
+        for accepted_outcome in local_acceptances:
+            stored_outcome = stored_outcomes[accepted_outcome.job_ref]
+
+            self.assertEqual(accepted_outcome.execution_attempt_ref, stored_outcome["execution_attempt_ref"])
+            self.assertEqual(accepted_outcome.body_sha256, stored_outcome["body_sha256"])
+            self.assertEqual(len(accepted_outcome.body), stored_outcome["body_bytes"])
+
+        reported_outcome = next(
+            accepted_outcome
+            for accepted_outcome in local_acceptances
+            if accepted_outcome.job_ref == "job:reported"
+        )
+
+        (reported_code, reported_message, reported_diagnostic) = read_fail_body(
+            reported_outcome.body,
+            execution_attempt_ref=reported_outcome.execution_attempt_ref,
+        )
+
+        self.assertIs(reported_outcome.operation, TerminalOperation.FAIL)
+        self.assertEqual("interpretation_failed", reported_code)
+        self.assertIn(service_fixture.reported_problem, reported_message)
+        self.assertIsNotNone(reported_diagnostic)
+
+        self.assertTrue(
+            any(
+                (node["error_type"] == "ModelReportedInterpretationProblem")
+                for node in reported_diagnostic["nodes"]
+            )
+        )
+
+        self.assertNotIn(service_fixture.reported_problem, json.dumps(reported_diagnostic))
+        self.assertFalse(any((node["error_type"] == "InputReadError") for node in reported_diagnostic["nodes"]))
 
         failed = queue.next_pending(service_fixture.api_origin, service_fixture.provider_ref)
 
@@ -603,18 +679,26 @@ class ServiceBoundaryConformanceTests(JobInputCase):
         self.assertNotEqual(failed_input.input_fingerprint, following_input.input_fingerprint)
 
         self.assertEqual(
-            {"job:refused", "job:following"},
+            {"job:refused", "job:reported", "job:following"},
             {
                 job_ref
                 for (job_ref, _fingerprint) in service_fixture.input_documents
             },
         )
 
-        self.assertEqual(2, len(service_fixture.input_documents))
+        self.assertEqual(3, len(service_fixture.input_documents))
+        self.assertEqual(3, len({fingerprint for (_job_ref, fingerprint) in service_fixture.input_documents}))
+
+        reported_input = next(
+            input_owner.acknowledged.start.input
+            for input_owner in service_fixture.retained_inputs
+            if input_owner.acknowledged.start.input.job_ref == "job:reported"
+        )
 
         self.assertEqual(
             {
                 "job:refused": failed_input.input_fingerprint,
+                "job:reported": reported_input.input_fingerprint,
                 "job:following": following_input.input_fingerprint,
             },
             dict(service_fixture.input_documents),
