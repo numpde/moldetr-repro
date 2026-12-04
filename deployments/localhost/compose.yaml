@@ -5,7 +5,6 @@
 name: moldetr-inference
 services:
   manual:
-    configs: !reset []
     volumes:
     - type: bind
       source: deployments/localhost/config

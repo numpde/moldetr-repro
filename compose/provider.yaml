@@ -34,9 +34,6 @@ services:
       PROVIDER_CORE_IN_CONTAINER: '1'
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=64m
-    configs:
-    - source: deployment_provider
-      target: /config/provider.toml
     volumes:
     - runner:/run/runner:ro
     - provider-lifetime:/run/provider-lifetime

@@ -170,10 +170,11 @@ volume with the verified checkpoint and adjacent sanitized marker, and admitted
 shared API/store/outbox and interpreter routes. No production checkpoint or
 model volume is created by this port, no model is downloaded, and CPU policy
 values are the existing local baseline rather than a production capacity claim.
-Production builds and live API/model checks remain deferred. Existing ProArt
-services and CUDA work are untouched.
+CPU deployments use the normal acquisition, build and deployment owners.
+Scientific qualification and CUDA work retain their separately stated scope.
 
-`deployments/localhost/config/provider.toml` supplies the local CPU configuration.
+`deployments/<name>/config/provider.toml` supplies each CPU deployment's configuration
+for `localhost` and `nmr-dapp32-com`.
 Startup still requires the external API and shared services described below.
 The provider receives only this configuration directory at `/config`, read-only;
 signing and interpreter credentials keep their separate grants. Startup and later
@@ -312,6 +313,8 @@ restart just the runner process inside its existing temporary filesystem.
 Host operation records, output suggestions and cleanup use the verified archive
 selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
+`make test/operator` requires the Docker Compose CLI and util-linux `script`;
+its deployment parsing does not contact a Docker engine.
 
 The selected host archive also owns checkpoint download orchestration, the captured
 worker-grant projection and the acquisition CLI. `make weights/download` and
