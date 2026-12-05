@@ -1,0 +1,52 @@
+# The shared test transaction captures this declaration and selects TEST_IMAGE.
+x-provider: &provider
+  image: "${TEST_IMAGE:?Select the exact built provider image}"
+  user: "${TEST_UID:?}:${TEST_GID:?}"
+  entrypoint: [python]
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  cpus: 1
+  mem_limit: 512m
+  tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m]
+  environment:
+    PROVIDER_CORE_IN_CONTAINER: "1"
+    PYTHONPATH: /tests/provider:/opt/provider
+  volumes:
+    - type: bind
+      source: "${TEST_CHECKOUT:?}/tests"
+      target: /tests
+      read_only: true
+      bind: {create_host_path: false}
+x-unit: &unit
+  extends:
+    file: compose/test-unit.yaml
+    service: binding
+  image: "${TEST_IMAGE:?Select the exact built worker image}"
+  user: "${TEST_UID:?}:${TEST_GID:?}"
+services:
+  provider-normative:
+    <<: *provider
+    command: [-B, /shared-test-suite.py, /tests/provider/normative, --top-level, /tests/provider/normative, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  unit-normative:
+    <<: *unit
+    command: [-B, /shared-test-suite.py, /tests/unit/normative, --top-level, /tests/unit/normative, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  provider-adversarial:
+    <<: *provider
+    command: [-B, /shared-test-suite.py, /tests/provider/adversarial, --top-level, /tests/provider/adversarial, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  unit-adversarial:
+    <<: *unit
+    command: [-B, /shared-test-suite.py, /tests/unit/adversarial, --top-level, /tests/unit/adversarial, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  model:
+    extends:
+      file: compose/test-model.yaml
+      service: model
+    image: "${TEST_IMAGE:?Select the exact built CPU worker image}"
+    user: "${TEST_UID:?}:${TEST_GID:?}"
+
+volumes:
+  checkpoints:
+    external: true
+    name: "${IMAGE_NAMESPACE:?}-weights_checkpoints"

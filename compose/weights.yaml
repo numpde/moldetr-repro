@@ -75,11 +75,11 @@ services:
           nocopy: true
       - *checksums
       - type: bind
-        source: containers/checkpoint-download/download.sh
+        source: make/bootstrap/acquisition/tools/weights.sh
         target: /checks/download.sh
         read_only: true
         bind: {create_host_path: false}
-    entrypoint: [/bin/sh, -eu, /checks/download.sh]
+    entrypoint: [/bin/sh, /checks/download.sh, --transfer]
     command: [/checks/checkpoints.sha256]
 
   verify:

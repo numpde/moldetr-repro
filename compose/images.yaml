@@ -1,5 +1,5 @@
-# One declaration for external inputs and local builds.
-# Compose pulls image-only services; Bake builds services with a build definition.
+# One declaration for immutable external inputs, complete environments and builds.
+# Shared acquisition selects the Docker store; BuildKit owns context and ignore semantics.
 x-python314: &python314
   PYTHON_BASE: &python314-image docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff
 x-python312: &python312
@@ -21,43 +21,67 @@ services:
     build:
       <<: *build
       context: containers/provider
+      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      target: provider
       args: *python314
       additional_contexts:
         model: ./model
+    x-package:
+      project: ../builds/provider/pyproject.toml
+      lock: ../builds/provider/wheelhouse.lock
+      base: *python314-image
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+
   worker-cpu:
     image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cpu:local"
     build:
       <<: *build
       context: containers/worker
+      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      target: runner
       args:
         <<: *python314
         UPSTREAM_PACKAGE: "${UPSTREAM_PACKAGE:?Set UPSTREAM_PACKAGE}"
       additional_contexts:
         model: ./model
         upstream: ./model/upstream
+    x-package:
+      project: ../builds/worker-cpu/pyproject.toml
+      lock: ../builds/worker-cpu/wheelhouse.lock
+      base: *python314-image
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+
   worker-cuda:
     image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cuda:local"
     build:
       <<: *build
       context: containers/worker
+      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      target: runner
       args:
-        <<: *python312
+        <<: *python314
         UPSTREAM_PACKAGE: "${UPSTREAM_PACKAGE:?Set UPSTREAM_PACKAGE}"
       additional_contexts:
         model: ./model
         upstream: ./model/upstream
+    x-package:
+      project: ../builds/worker-cuda/pyproject.toml
+      lock: ../builds/worker-cuda/wheelhouse.lock
+      base: *python314-image
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+
   weights-sanitize:
     image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/weights-sanitizer:local"
     build:
       <<: *build
       context: containers/weights-sanitize
+      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      target: sanitize
       args:
         <<: *python312
-  lock:
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/lock:local"
-    build:
-      <<: *build
-      context: containers/lock
-      args: *python314
-      additional_contexts:
-        uv: docker-image://ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+
+    x-package:
+      project: ../builds/weights-sanitize/pyproject.toml
+      lock: ../builds/weights-sanitize/wheelhouse.lock
+      base: *python312-image
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0

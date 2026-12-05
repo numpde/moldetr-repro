@@ -82,7 +82,7 @@ source, checksum and CC BY 4.0 attribution.
 The CPU worker and provider pin published `nmr-input`, `provider-core` and
 `nmr-diagnostics` through immutable package pages and SHA-256 wheel locks.
 Their exact versions are recorded in `builds/{provider,worker-cpu}/pyproject.toml`
-and the corresponding `pylock.toml` files.
+and the corresponding `wheelhouse.lock` files.
 
 The CPU worker image also runs the provider/native integration and model tests.
 It retains the SDK's `api` extra for those tests, which exercise upload handling
@@ -94,9 +94,10 @@ file contracts. The maintained build and test targets below reproduce the
 selected source; local CPU results are recorded below. ProArt runtime
 qualification remains open.
 Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
-offline installation. `make lock` refreshes a profile's complete dependency lock
-without downloading wheel payloads. CUDA release adoption remains deferred; its
-declaration and lock retain their earlier candidate inputs.
+offline installation. `make packages/lock` refreshes a profile's complete dependency lock
+without downloading wheel payloads. CUDA uses the same declared-target transaction. Its Python 3.14/current SDK and
+input intent requires fresh complete resolution and installed GPU scientific
+qualification before activation; historical lock bytes do not establish that proof.
 
 ```sh
 make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
@@ -321,3 +322,14 @@ worker-grant projection and the acquisition CLI. `make weights/download` and
 dependency acquisition call those released helpers directly. The local copies
 are removed. Host-source updates and runtime SDK wheel upgrades use separate
 release pins; changing the host pin does not update running providers.
+
+
+The authored infrastructure cutover is source-only until the candidate shared
+bootstrap distribution and complete environment locks are qualified. Ordinary
+resolution must issue the new locks; no generated resolution was hand-written.
+Use `make packages/tool`, `make packages/prepare`, `make packages/lock`,
+`make packages/acquire`, `make packages/check` and `make build` with literal
+`PROFILE`, `WHEELHOUSE`, `DOCKER_CONTEXT` and (for online actions)
+`NETWORK_INTERFACE` selections. `packages/stage` and `packages/apply STAGE=...`
+provide review of one exact retained selection. Runtime and numerical acceptance
+remain separate from authored-source completion.

@@ -1,43 +1,4 @@
 services:
-  manual:
-    extends:
-      file: compose/images.yaml
-      service: provider
-    build: !reset null
-    platform: linux/amd64
-    profiles:
-    - manual
-    command:
-    - --config
-    - /config/provider.toml
-    entrypoint:
-    - python
-    - manual.py
-    depends_on:
-    - worker
-    stdin_open: true
-    logging:
-      driver: local
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    init: true
-    stop_signal: SIGINT
-    stop_grace_period: 90s
-    network_mode: none
-    read_only: true
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    environment:
-      PROVIDER_CORE_IN_CONTAINER: '1'
-    tmpfs:
-    - /tmp:rw,nosuid,nodev,noexec,size=64m
-    volumes:
-    - runner:/run/runner:ro
-    pull_policy: never
   worker:
     platform: linux/amd64
     command:

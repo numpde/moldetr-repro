@@ -5,8 +5,46 @@ import json
 import re
 from pathlib import Path
 
-from make.bootstrap.acquisition.tools.deployment import capacity_probe, service_probe, write_argv
-from make.capacity import APPLICATION_PROJECTION, NATIVE_CAPACITY_CHECK, native_request, projection_request
+from make.bootstrap.acquisition.tools.deployment import (
+    capacity_probe,
+    capacity_projection_request,
+    capacity_native_request,
+    observed_service_images,
+    service_probe,
+    write_argv,
+)
+
+APPLICATION_PROJECTION = '''import json, sys, tomllib
+from pathlib import Path
+import application
+request = json.loads(Path(sys.argv[1]).read_text())
+deployment = tomllib.loads(request['configuration'])
+print(json.dumps(application.source_capacity(deployment)))
+'''
+
+NATIVE_CAPACITY_CHECK = '''import json, sys
+from pathlib import Path
+from binding import source_staging_bytes
+from provider_core.deployment_capacity import require_source_capacity
+from provider_core.deployment_errors import SourceCapacityRejected
+from provider_core.diagnostics import failure_evidence, write_stderr
+request = json.loads(Path(sys.argv[1]).read_text())
+try:
+    require_source_capacity(
+        request['service'],
+        scratch_path=request['scratch_path'],
+        retained_bytes=request['retained_bytes'],
+        staging_bytes=source_staging_bytes(),
+        working_bytes=request['working_bytes'],
+    )
+except SourceCapacityRejected as error:
+    write_stderr(json.dumps({
+        'operation': 'check source deployment capacity',
+        'failure': failure_evidence(error, secrets=()),
+    }).encode())
+    raise SystemExit(2) from None
+print('true')
+'''
 
 
 def compose_argv(root, deployment, *, api, project=None, extra_files=()):
@@ -28,9 +66,6 @@ def compose_argv(root, deployment, *, api, project=None, extra_files=()):
         str(directory / "compose.yaml"),
     ]
 
-    if not api:
-        arguments.extend(["--profile", "manual"])
-
     if api:
         arguments.extend(["-f", str(root / "compose/provider.yaml"), "-f", str(directory / "provider.yaml")])
 
@@ -46,20 +81,14 @@ def compose_argv(root, deployment, *, api, project=None, extra_files=()):
 def provider_config_probe(rendered_path, references_path, image_facts_path, prefix):
     """Choose the app's probe command; the SDK projects exact generic grants."""
     rendered = json.loads(Path(rendered_path).read_text())
-    raw_references = Path(references_path).read_bytes()
 
-    if raw_references and not raw_references.endswith(b'\0'):
-        raise ValueError('Cannot prepare provider preflight: image references are not NUL terminated')
-
-    references = [part.decode() for part in raw_references.split(b'\0')[:-1]]
-    image_facts = [json.loads(line) for line in Path(image_facts_path).read_text().splitlines() if line]
-    expected = [service['image'] for service in rendered['services'].values() if not service.get('profiles')]
-
-    if (references != expected) or (len(references) != len(image_facts)):
-        raise ValueError('Cannot prepare provider preflight: inspected image facts do not match rendered Compose order')
+    observed_images = observed_service_images(
+        rendered,
+        references_path=Path(references_path),
+        image_facts_path=Path(image_facts_path)
+    )
 
     service = rendered['services']['provider']
-    references_index = references.index(service['image'])
 
     for volume in service.get('volumes', []):
         if volume['type'] not in ('bind', 'volume'):
@@ -71,7 +100,7 @@ def provider_config_probe(rendered_path, references_path, image_facts_path, pref
     if not isinstance(command, list) or not all(isinstance(value, str) for value in command):
         raise ValueError('Cannot prepare provider preflight: command must be a literal argument list')
 
-    service_probe(rendered, 'provider', image_facts[references_index], prefix, [*command, '--check-config'], mounts)
+    service_probe(rendered, 'provider', observed_images['provider'], prefix, [*command, '--check-config'], mounts)
 
 
 def main():
@@ -120,12 +149,12 @@ def main():
         rendered = json.loads(args.rendered.read_text())
 
         if args.action == 'projection':
-            capacity_probe(args.output, projection_request(rendered), APPLICATION_PROJECTION)
+            capacity_probe(args.output, capacity_projection_request(rendered), APPLICATION_PROJECTION)
         elif args.action == 'native':
             capacity_probe(
                 args.output,
-                native_request(rendered, json.loads(args.projection.read_text())),
-                NATIVE_CAPACITY_CHECK
+                capacity_native_request(rendered, json.loads(args.projection.read_text())),
+                NATIVE_CAPACITY_CHECK,
             )
         else:
             write_argv(

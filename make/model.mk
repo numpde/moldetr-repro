@@ -1,4 +1,3 @@
 .PHONY: test/model
-test/model: ## Qualify the published checkpoint and SDK worker on CPU; requires DOCKER_CONTEXT.
-	@$(operator_inputs); select_docker; \
-	PYTHONPATH="$(REPOSITORY_ROOT)" $(HOST_PYTHON) -m make.runtime test/model --host "$$docker_host"
+test/model: ## Qualify published S10 predictions, InputReader and the CPU SDK worker under the shared test owner.
+	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" worker-cpu model "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
