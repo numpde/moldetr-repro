@@ -312,7 +312,7 @@ After reader-runner death, replace its container before resuming work; do not
 restart just the runner process inside its existing temporary filesystem.
 
 Host operation records, output suggestions and cleanup use the verified archive
-selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
+selected by [hub/release.json](hub/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
 `make test/operator` requires the Docker Compose CLI and util-linux `script`;
 its deployment parsing does not contact a Docker engine.

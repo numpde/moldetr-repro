@@ -23,7 +23,7 @@ class DeclaredEnvironmentTests(TestCase):
                 self.assertIn('lock: ../' + str(Path(project_relative_path).with_name('wheelhouse.lock')), declaration)
                 self.assertFalse(project_path.with_name('pylock.toml').exists())
 
-        self.assertIn('make/bootstrap/acquisition/images/python.Dockerfile', declaration)
+        self.assertIn('${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile', declaration)
         self.assertNotIn('service: lock', declaration)
 
     def test_cuda_uses_the_current_runtime_contract_and_public_sources(self):

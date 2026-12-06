@@ -25,7 +25,7 @@ class FrontDoorTests(TestCase):
         repository_root = Path(__file__).resolve().parents[3]
         makefile = (repository_root / 'Makefile').read_text()
 
-        self.assertIn('include $(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/provider.mk', makefile)
+        self.assertIn('include $(REPOSITORY_ROOT)/hub/bootstrap/tools/hub.mk', makefile)
 
         for displaced_owner in ('make.build', 'make.runtime', 'make.image_inputs', 'ASSUME_GPU', 'override PROFILES'):
             self.assertNotIn(displaced_owner, makefile)

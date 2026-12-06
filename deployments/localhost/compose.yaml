@@ -4,18 +4,6 @@
 # before starting either mode; this file only connects that configuration.
 name: moldetr-inference
 services:
-  manual:
-    volumes:
-    - type: bind
-      source: deployments/localhost/config
-      target: /config
-      read_only: true
-      bind:
-        create_host_path: false
-    cpus: 1
-    mem_limit: 512m
-    memswap_limit: 512m
-    pids_limit: 64
   worker:
     extends:
       file: compose/images.yaml

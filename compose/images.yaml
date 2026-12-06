@@ -21,7 +21,7 @@ x-build-targets: &build-targets
     build:
       <<: *build
       context: containers/provider
-      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
       target: provider
       args: *python314
       additional_contexts:
@@ -37,7 +37,7 @@ x-build-targets: &build-targets
     build:
       <<: *build
       context: containers/worker
-      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
       target: runner
       args:
         <<: *python314
@@ -56,7 +56,7 @@ x-build-targets: &build-targets
     build:
       <<: *build
       context: containers/worker
-      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
       target: runner
       args:
         <<: *python314
@@ -75,7 +75,7 @@ x-build-targets: &build-targets
     build:
       <<: *build
       context: containers/weights-sanitize
-      dockerfile: ../../make/bootstrap/acquisition/images/python.Dockerfile
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
       target: sanitize
       args:
         <<: *python312

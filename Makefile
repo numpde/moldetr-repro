@@ -2,7 +2,7 @@ override .DEFAULT_GOAL := help
 override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 override export IMAGE_NAMESPACE := moldetr
 override export UPSTREAM_PACKAGE := $(IMAGE_NAMESPACE)
-include $(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/provider.mk
+include $(REPOSITORY_ROOT)/hub/bootstrap/tools/hub.mk
 include $(REPOSITORY_ROOT)/make/model.mk
 
 .PHONY: help upstream/init
