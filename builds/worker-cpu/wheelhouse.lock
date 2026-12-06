@@ -1,4 +1,7 @@
 {
+  "inputs": {
+    "builds/worker-cpu/pyproject.toml": "28580f72731e2455ff691585fe79f7e0100e0796ca8bfbe78bfecb94469f2aed"
+  },
   "metadata": {
     "02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b": "64c1959acbca5fe7e975e4c64b2ff0d91a10b752fed23b30fb1a219e3a6a5e4e",
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
@@ -34,7 +37,7 @@
     "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
     "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3"
   },
-  "project-sha256": "28580f72731e2455ff691585fe79f7e0100e0796ca8bfbe78bfecb94469f2aed",
+  "requested-groups": [],
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
