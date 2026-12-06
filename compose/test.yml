@@ -21,12 +21,63 @@ x-provider: &provider
       read_only: true
       bind: {create_host_path: false}
 x-unit: &unit
-  extends:
-    file: compose/test-unit.yaml
-    service: binding
   image: "${TEST_IMAGE:?Select the exact built worker image}"
   user: "${TEST_UID:?}:${TEST_GID:?}"
-services:
+  pull_policy: never
+  entrypoint: [python]
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  cpus: 1
+  mem_limit: 1g
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m"]
+  environment:
+    PROVIDER_CORE_IN_CONTAINER: "1"
+    PYTHONPATH: /tests/unit:/opt/inference:/opt/sanitize:/opt/provider
+    # Parent and native reader share this test container's one CPU.
+    OMP_NUM_THREADS: "1"
+    MKL_NUM_THREADS: "1"
+    OPENBLAS_NUM_THREADS: "1"
+  volumes:
+    - type: bind
+      source: containers/provider/job_input.py
+      target: /opt/provider/job_input.py
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: containers/provider/prompts
+      target: /opt/provider/prompts
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: containers/provider/application.py
+      target: /opt/provider/application.py
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: containers/provider/provider.py
+      target: /opt/provider/provider.py
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: tests/unit
+      target: /tests/unit
+      read_only: true
+      bind: {create_host_path: false}
+    # Generate prepared fixtures; the binding and wire types come from the image.
+    - type: bind
+      source: containers/weights-sanitize/sanitize.py
+      target: /opt/sanitize/sanitize.py
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: tests/fixtures/moldetr/roi_S10_example.npz
+      target: /reference/roi_S10_example.npz
+      read_only: true
+      bind: {create_host_path: false}
+x-test-suites: &test-suites
   provider-normative:
     <<: *provider
     command: [-B, /shared-test-suite.py, /tests/provider/normative, --top-level, /tests/provider/normative, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
@@ -40,13 +91,67 @@ services:
     <<: *unit
     command: [-B, /shared-test-suite.py, /tests/unit/adversarial, --top-level, /tests/unit/adversarial, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
   model:
-    extends:
-      file: compose/test-model.yaml
-      service: model
     image: "${TEST_IMAGE:?Select the exact built CPU worker image}"
     user: "${TEST_UID:?}:${TEST_GID:?}"
+    pull_policy: never
+    entrypoint: [python]
+    command: [-B, /tests/model/check.py, -v]
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    cpus: 2
+    mem_limit: 4g
+    memswap_limit: 4g
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m"]
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: "1"
+      PYTHONPATH: /tests/model:/tests/unit:/opt/inference:/opt/provider
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    volumes:
+      - type: bind
+        source: containers/provider/job_input.py
+        target: /opt/provider/job_input.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: volume
+        source: checkpoints
+        target: /checkpoints
+        read_only: true
+        volume: {nocopy: true}
+      - type: bind
+        source: tests/unit
+        target: /tests/unit
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: tests/model
+        target: /tests/model
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: tests/fixtures/moldetr/roi_S10_example.npz
+        target: /reference/roi_S10_example.npz
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: model/upstream/docs/figure_predictions.json
+        target: /reference/figure_predictions.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: model/checkpoints.sha256
+        target: /reference/checkpoints.sha256
+        read_only: true
+        bind: {create_host_path: false}
 
 volumes:
   checkpoints:
     external: true
     name: "${IMAGE_NAMESPACE:?}-weights_checkpoints"
+
+# Normalize runtime grants from the same suites while retaining their metadata.
+services: *test-suites
