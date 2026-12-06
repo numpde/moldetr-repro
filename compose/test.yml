@@ -10,7 +10,7 @@ x-provider: &provider
   pids_limit: 64
   cpus: 1
   mem_limit: 512m
-  tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m]
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m"]
   environment:
     PROVIDER_CORE_IN_CONTAINER: "1"
     PYTHONPATH: /tests/provider:/opt/provider
