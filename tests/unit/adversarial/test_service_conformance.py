@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -426,6 +426,7 @@ class ServiceBoundaryConformanceTests(JobInputCase):
         reporting_configuration["diagnostics"]["job"].append("external")
         reporting = ReportingSettings.from_config(reporting_configuration)
         batches = ServiceBatchOwner(service_fixture)
+        input_hosts = []
 
         @asynccontextmanager
         async def new_input(
@@ -439,24 +440,32 @@ class ServiceBoundaryConformanceTests(JobInputCase):
             for previous_input in service_fixture.retained_inputs:
                 self.assertFalse(previous_input.workspace.directory.exists())
 
+            self.assertTrue(all(host.retired for host in input_hosts))
+            self.assertFalse(self.host.retiring)
+
             uploads = AcquiredSources()
             uploads.job_ref = job_ref
 
-            input_owner = JobInput(
-                acknowledged=acknowledged,
-                reporting=reporting,
-                diagnostic_secrets=(),
-                uploads=uploads,
-                host=self.host,
-                contribution=self.contribution,
-                operation_policy=self.policy,
-                retirement_seconds=5,
-                expires_at=asyncio.get_running_loop().time() + 60,
-            )
+            async with AsyncExitStack() as reader_resources:
+                (_, _, reader_host, reader_contribution) = await self.start_input_reader(reader_resources)
 
-            service_fixture.retained_inputs.append(input_owner)
+                input_hosts.append(reader_host)
 
-            yield (input_owner, input_owner.workspace.expires_at - 5)
+                input_owner = JobInput(
+                    acknowledged=acknowledged,
+                    reporting=reporting,
+                    diagnostic_secrets=(),
+                    uploads=uploads,
+                    host=reader_host,
+                    contribution=reader_contribution,
+                    operation_policy=self.policy,
+                    retirement_seconds=5,
+                    expires_at=asyncio.get_running_loop().time() + 60,
+                )
+
+                service_fixture.retained_inputs.append(input_owner)
+
+                yield (input_owner, input_owner.workspace.expires_at - 5)
 
         def new_session() -> Session:
             return Session(
@@ -513,6 +522,9 @@ class ServiceBoundaryConformanceTests(JobInputCase):
         await inbox.close()
 
         self.assertTrue(service.shutdown_ready)
+        self.assertFalse(self.host.retiring)
+        self.assertEqual(3, len({id(host) for host in input_hosts}))
+        self.assertTrue(all(((host is not self.host) and host.retired) for host in input_hosts))
         self.assertEqual([], delivery_failures)
         self.assertEqual(["job:refused", "job:reported", "job:following"], service_fixture.started)
 

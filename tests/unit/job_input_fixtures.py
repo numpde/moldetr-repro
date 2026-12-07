@@ -3,6 +3,7 @@
 import hashlib
 import json
 import time
+from contextlib import AsyncExitStack
 from unittest.mock import AsyncMock
 import pathlib
 from tempfile import TemporaryDirectory
@@ -13,7 +14,8 @@ from provider_core.runner_session import RunnerSession
 import asyncio
 import subprocess
 import sys
-from provider_core.hosting import OperationPolicy, settle_cleanup
+from provider_core.hosting import OperationPolicy
+from provider_core.scientific import HostedContribution
 from provider_core.adapters.nmr.v1.attempt_request import start_body
 from provider_core.attempt_record import AcknowledgedAttempt, RecoveryScope, StartPending, acknowledge_start
 from provider_core.diagnostic_reporting import ReportingSettings
@@ -117,9 +119,12 @@ class AcquiredSources:
 
 
 class JobInputCase(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        root = pathlib.Path(self.enterContext(TemporaryDirectory()))
-        self.root = root
+    async def start_input_reader(
+        self,
+        reader_resources: AsyncExitStack
+    ) -> tuple[pathlib.Path, subprocess.Popen[bytes], ProcessExecutionHost, HostedContribution]:
+        """Own one real reader's runner, host and contribution in this scope."""
+        root = pathlib.Path(reader_resources.enter_context(TemporaryDirectory()))
 
         (endpoint, scratch, status) = ((root / name) for name in ('endpoint', 'scratch', 'status'))
 
@@ -131,7 +136,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
         lease.touch(mode=0o600)
         socket = endpoint / 'runner.sock'
 
-        self.runner = subprocess.Popen(
+        runner = subprocess.Popen(
             [
                 sys.executable,
                 '-B',
@@ -164,11 +169,11 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             stdin=subprocess.DEVNULL,
         )
 
-        self.addAsyncCleanup(self.stop_runner)
+        reader_resources.push_async_callback(self.stop_runner, runner)
 
         async with asyncio.timeout(5):
             while not socket.exists():
-                self.assertIsNone(self.runner.poll())
+                self.assertIsNone(runner.poll())
                 await asyncio.sleep(0.01)
 
         identity = lease.stat()
@@ -181,7 +186,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             retirement_seconds=3,
         )
 
-        self.host = ProcessExecutionHost(
+        host = ProcessExecutionHost(
             session=session,
             input_bytes=1048576,
             result_bytes=1048576,
@@ -191,15 +196,20 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             retirement_seconds=0.2,
         )
 
-        self.addAsyncCleanup(self.retire_host)
-        await self.host.__aenter__()
+        await reader_resources.enter_async_context(host)
 
-        self.contribution = await self.host.start(
+        contribution = await host.start(
             contribution_type=InputReader,
             constructor='binding:construct_input',
             startup={},
             requirements=frozenset()
         )
+
+        return (root, runner, host, contribution)
+
+    async def asyncSetUp(self) -> None:
+        reader_resources = await self.enterAsyncContext(AsyncExitStack())
+        (self.root, self.runner, self.host, self.contribution) = await self.start_input_reader(reader_resources)
 
         self.uploads = AcquiredSources()
         self.reporting = ReportingSettings()
@@ -239,14 +249,11 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
     def directory(self):
         return self.inputs.workspace.directory
 
-    async def retire_host(self):
-        await settle_cleanup(self.host.retire())
+    async def stop_runner(self, runner: subprocess.Popen[bytes]) -> None:
+        if runner.poll() is None:
+            runner.terminate()
 
-    async def stop_runner(self):
-        if self.runner.poll() is None:
-            self.runner.terminate()
-
-        await asyncio.to_thread(self.runner.wait, timeout=5)
+        await asyncio.to_thread(runner.wait, timeout=5)
 
     @staticmethod
     def require_execution():
