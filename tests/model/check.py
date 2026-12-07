@@ -1,10 +1,11 @@
 """Qualify prepared release weights against published S10 results and the SDK.
 
-Run through make test/model. The CPU image supplies the actual binding and model;
+Run through make test/model. The selected image supplies the actual binding and model;
 Public reference data, this test and the JobInput adapter are mounted from the checkout. Missing
 checkpoints are failures, so a green result always includes real inference.
 """
 
+import argparse
 import asyncio
 from dataclasses import asdict, replace
 import hashlib
@@ -49,6 +50,8 @@ from wire import (
 
 
 class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
+    device: torch.device
+
     async def check_input_workflow(self, settings, amplitudes, axis):
         """Prepare exact S10 amplitudes in a source-only worker before prediction."""
 
@@ -303,11 +306,15 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         requests = [PredictionRequest(amplitudes, noise_seed=seed, **calibration) for seed in (0, 17)]
         started = time.monotonic()
-        direct = Inference(checkpoint_path=str(checkpoint), device='cpu')
+
+        if self.device.type == 'cuda':
+            self.assertTrue(torch.cuda.is_available(), 'CUDA was requested but is unavailable in the selected worker')
+
+        direct = Inference(checkpoint_path=str(checkpoint), device=str(self.device))
 
         try:
             direct.initialize(assets=None)
-            self.assertEqual({parameter.device.type for parameter in direct.model.parameters()}, {'cpu'})
+            self.assertEqual({parameter.device for parameter in direct.model.parameters()}, {self.device})
             self.assertFalse(direct.model.training)
             expected = direct.predict_batch(batch=PredictionBatch(requests)).replies
         finally:
@@ -362,7 +369,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
             runner=runner_config,
             contribution_type=Inference,
             constructor=construct,
-            startup=dict(checkpoint_path=str(checkpoint), device='cpu'),
+            startup=dict(checkpoint_path=str(checkpoint), device=str(self.device)),
             method=Inference.predict_batch,
         )
 
@@ -437,7 +444,7 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
                     'python': platform.python_version(),
                     'torch': torch.__version__,
                     'sdk': importlib.metadata.version('provider-core'),
-                    'device': 'cpu',
+                    'device': str(self.device),
                     'declared_source_sha256': source_sha256,
                     'prepared_checkpoint_sha256': prepared_sha256,
                     'reference': 'roi_S10_example.npz',
@@ -458,4 +465,10 @@ class RealWorkerTests(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    parser = argparse.ArgumentParser(description=__doc__)
+
+    parser.add_argument('--device', choices=('cpu', 'cuda:0'), required=True)
+    (selected, unittest_arguments) = parser.parse_known_args()
+    RealWorkerTests.device = torch.device(selected.device)
+
+    unittest.main(argv=[sys.argv[0], *unittest_arguments])

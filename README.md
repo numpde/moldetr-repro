@@ -1,7 +1,7 @@
 # MolDeTr provider
 
 The provider and worker use the shared provider SDK. `make help` lists the build,
-test and deployment lanes. The CPU worker uses Python 3.14; CUDA uses Python 3.12.
+test and deployment lanes. Both CPU and CUDA workers use Python 3.14.
 Each role has a complete Wheelhouse lock under `builds/`.
 
 ## Scientific input boundary
@@ -121,15 +121,24 @@ authority until migrated.
 the retained checkpoint prepared by `make weights/download` and
 `make weights/sanitize`. It fails when the image, checkpoint or receipt is
 missing. It runs offline with read-only checkpoint access and needs no API
-deployment or credentials.
+deployment or credentials. To run the same checks on the built CUDA worker,
+select its profile and one GPU explicitly. Set `GPU_UUID` to the chosen UUID
+reported by `nvidia-smi`:
+
+```bash
+make test/model PROFILE=worker-cuda CANDIDATE_GPU="$GPU_UUID" DOCKER_CONTEXT=science
+```
+
+The CUDA service exposes only that GPU as `cuda:0`. The check requires CUDA
+availability and model parameters on that device; it never substitutes CPU.
 
 The check compares the public S10 spectrum's three detections against upstream's
 published shifts, couplings, linewidths and proton counts. It then requires exact
 agreement between direct inference and SDK process results, checks a warm batch
 with a failed middle entry, and confirms worker exit and scratch release. The
 JSON report includes versions, the prepared checkpoint digest, timings and
-predictions. This qualifies that CPU case; CUDA execution and broader scientific
-accuracy require their own checks.
+predictions. A successful run qualifies that case on its reported device;
+broader scientific accuracy requires separate checks.
 
 `containers/provider/job_input.py` connects SDK `JobUploads` and `UploadWorkspace`
 to one dedicated input-reader analysis per Job, independently of the resident

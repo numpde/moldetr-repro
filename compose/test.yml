@@ -90,12 +90,12 @@ x-test-suites: &test-suites
   unit-adversarial:
     <<: *unit
     command: [-B, /shared-test-suite.py, /tests/unit/adversarial, --top-level, /tests/unit/adversarial, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
-  model:
-    image: "${TEST_IMAGE:?Select the exact built CPU worker image}"
+  model: &model
+    image: "${TEST_IMAGE:?Select the exact built worker image}"
     user: "${TEST_UID:?}:${TEST_GID:?}"
     pull_policy: never
     entrypoint: [python]
-    command: [-B, /tests/model/check.py, -v]
+    command: [-B, /tests/model/check.py, --device, cpu, -v]
     init: true
     network_mode: none
     read_only: true
@@ -147,6 +147,16 @@ x-test-suites: &test-suites
         target: /reference/checkpoints.sha256
         read_only: true
         bind: {create_host_path: false}
+  model-cuda:
+    <<: *model
+    command: [-B, /tests/model/check.py, --device, "cuda:0", -v]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${CANDIDATE_GPU-}"]
+              capabilities: [gpu]
 
 volumes:
   checkpoints:
