@@ -39,9 +39,7 @@ class ConfigurationAdmissionTests(TestCase):
             image_facts_path.write_text(json.dumps(image) + '\n')
 
             with patch.object(deployment, 'service_probe') as shared_projection:
-                product_probe = getattr(deployment, 'provider_probe', None) or deployment.provider_config_probe
-
-                product_probe(rendered_path, references_path, image_facts_path, directory / 'config')
+                deployment.provider_config_probe(rendered_path, references_path, image_facts_path, directory / 'config')
 
             arguments = shared_projection.call_args.args
 
