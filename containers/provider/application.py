@@ -227,11 +227,11 @@ def source_capacity(deployment):
     }
 
 
-def open_application(deployment, *, clients, interpreter_settings, load_reporting):
+def open_application(deployment, *, admission, clients, interpreter_settings, load_reporting):
     """Capture explicit input policy before opening the provider lifetime."""
     configured_provider = open_provider(deployment, load_reporting=load_reporting)
     required_preparations = 1
-    maximum_preparations = deployment['service']['maximum_preparations']
+    maximum_preparations = admission.maximum_preparations
 
     if not (maximum_preparations == required_preparations):
         raise ValueRejected(t'MolDeTr has one serial input runner; {maximum_preparations=} should equal {required_preparations=}.')

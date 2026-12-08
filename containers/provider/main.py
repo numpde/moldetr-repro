@@ -5,22 +5,19 @@ import asyncio
 from functools import partial
 from hashlib import sha256
 import pathlib
-import tomllib
 
 from provider_core.adapters.nmr.v1.hello import hello_body
 from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
 from provider_core.delivery_worker import require_delivery_retry_settings
-from provider_core.tools import require_positive_number
-from provider_core.type_requirements import require_type
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.provider_clients import ProviderClients
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
-from provider_core.ownership import LiveAttemptLimits
+from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.shared_grants import SharedGrants
 from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostic_text import configure_logging
-from provider_core.startup_file import read_startup_file
+from provider_core.configuration import ConfigurationSnapshot
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 if __package__:
@@ -44,8 +41,8 @@ def new_hello_retry_policy(api, *, retry_seconds):
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     """Check the deployment and prepare to read fresh settings for later work."""
     config = config.absolute()
-    configuration = read_startup_file(config, maximum_bytes=65536)
-    deployment = tomllib.loads(configuration.decode())
+    configuration = ConfigurationSnapshot.load(config)
+    deployment = configuration.document
 
     # Set up logging once for this provider process. All Attempts share this
     # logger: changing its level or handlers for a new Attempt would also change
@@ -63,7 +60,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
 
     generation = sha256(
-        configuration + b"\0" + provider_description.encode() + b"\0" + offering_description.encode()
+        configuration.revision_bytes + b"\0" + provider_description.encode() + b"\0" + offering_description.encode()
     ).hexdigest()
 
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
@@ -91,10 +88,9 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         on_recovered=JobService.recovery_notice,
     )
 
-    limits = LiveAttemptLimits(**deployment["service"]["limits"])
+    admission = ServiceAdmissionSettings.from_config(deployment["service"])
     allowed_job_states = frozenset(deployment["service"]["allowed_job_states"])
     delivery_retry = deployment["service"]["delivery_retry"]
-    maximum_preparations = deployment["service"]["maximum_preparations"]
 
     require_execution_settings(
         allowed_job_states=allowed_job_states,
@@ -103,8 +99,6 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     )
 
     require_delivery_retry_settings(delivery_retry["initial_seconds"], delivery_retry["max_seconds"])
-    require_type(maximum_preparations, int)
-    require_positive_number(maximum_preparations)
 
     offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
 
@@ -116,6 +110,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
 
     application = open_application(
         deployment,
+        admission=admission,
         clients=clients,
         interpreter_settings=interpreter_settings,
         load_reporting=load_reporting
@@ -136,8 +131,8 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,
-            limits=limits,
-            maximum_preparations=maximum_preparations,
+            limits=admission.limits,
+            maximum_preparations=admission.maximum_preparations,
             display_name=DISPLAY_NAME,
             description=provider_description,
             policy=policy,

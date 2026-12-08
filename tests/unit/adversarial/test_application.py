@@ -181,7 +181,6 @@ class ApplicationRefusalTests(ApplicationCase):
         interpreter_settings = SimpleNamespace(new_interpreter=Mock(), diagnostic_secrets=())
 
         deployment = {
-            'service': {'maximum_preparations': 1},
             'input_execution': {},
             'input_runner': {},
             'input': {
@@ -198,7 +197,7 @@ class ApplicationRefusalTests(ApplicationCase):
             patch('application.RunnerSession.from_config', return_value=runner),
             patch('application.https_settings'),
         ):
-            async with open_application(deployment, clients=clients, interpreter_settings=interpreter_settings, load_reporting=ReportingSettings.load) as (_, new_session, _pre_start_delay):
+            async with open_application(deployment, admission=SimpleNamespace(maximum_preparations=1), clients=clients, interpreter_settings=interpreter_settings, load_reporting=ReportingSettings.load) as (_, new_session, _pre_start_delay):
                 session = new_session()
 
                 try:

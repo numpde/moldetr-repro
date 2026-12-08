@@ -105,7 +105,7 @@ class ProviderInterpreterConfigurationTests(unittest.IsolatedAsyncioTestCase):
 
                 return endpoints
 
-            def open_application(_deployment, *, clients, interpreter_settings, load_reporting):
+            def open_application(_deployment, *, admission, clients, interpreter_settings, load_reporting):
                 self.assertIsNotNone(clients)
                 self.assertIs(deployment, _deployment)
                 observed_settings.append(interpreter_settings)
@@ -125,7 +125,8 @@ class ProviderInterpreterConfigurationTests(unittest.IsolatedAsyncioTestCase):
                 return object()
 
             with (
-                patch.object(provider_main, "tomllib", SimpleNamespace(loads=lambda _text: deployment)),
+                patch.object(provider_main.ConfigurationSnapshot, "load",
+                             return_value=provider_main.ConfigurationSnapshot(deployment, b"fixture configuration")),
                 patch.object(
                     provider_main.ProviderClients,
                     "from_config",
