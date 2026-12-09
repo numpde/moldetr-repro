@@ -14,8 +14,8 @@ dependencies = [
     "pycparser==3.11",
     "setuptools==84.1.0",
     # This image also runs provider/native integration and model checks.
-    "provider-core[api]==0.17.9",
-    "nmr-diagnostics==0.1.2",
+    "provider-core[api]==0.17.15",
+    "nmr-diagnostics==0.1.3",
     "torch==2.15.0+cpu",
     "numpy==2.3.5",
 ]
@@ -24,8 +24,8 @@ dependencies = [
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/31d64396d9608d822a92c6972daaecd6d2fe7dff/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/a2cd6ce068feb2c6f19b7dca77f588d5b60df755/simple/provider-core.html"}
 torch = {wheel = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl", sha256 = "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723"}
 
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/8c2530e4f3a453c08d143e518d556a18c52c02d7/simple/nmr-input.html"}
-nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/17ddc16805f8b773bde749c765153616102b616f/simple/nmr-diagnostics.html"}
+nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/a2cd6ce068feb2c6f19b7dca77f588d5b60df755/simple/nmr-diagnostics.html"}
