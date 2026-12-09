@@ -28,16 +28,10 @@ from provider_core.tools import require_positive_number
 from provider_core.uploads import JobUploads, UploadLimits, require_store_origin
 from provider_core.validation.errors import ValueRejected
 
-if __package__:
-    from model.binding import InputReader, construct_input
-    from model.wire import ModelFailure, PreparedInput, PredictionResult
-    from .job_input import JobInput, interpret
-    from .provider import open_provider
-else:
-    from binding import InputReader, construct_input
-    from wire import ModelFailure, PreparedInput, PredictionResult
-    from job_input import JobInput, interpret
-    from provider import open_provider
+from binding import InputReader, construct_input
+from wire import ModelFailure, PreparedInput, PredictionResult
+from job_input import JobInput, interpret
+from provider import open_provider
 
 
 # This model's advertised identity is fixed by its scientific implementation.

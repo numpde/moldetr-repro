@@ -20,10 +20,7 @@ from provider_core.diagnostic_text import configure_logging
 from provider_core.configuration import ConfigurationSnapshot
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
-if __package__:
-    from .application import open_application, DISPLAY_NAME, CONSUMER_ID
-else:
-    from application import open_application, DISPLAY_NAME, CONSUMER_ID
+from application import open_application, DISPLAY_NAME, CONSUMER_ID
 
 
 def new_hello_retry_policy(api, *, retry_seconds):

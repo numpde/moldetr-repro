@@ -8,10 +8,7 @@ from provider_core.batch_call import BatchCall, BatchPolicy
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.process_call import ProcessCall
 
-if __package__:
-    from model.binding import Inference, construct, inference_method
-else:
-    from binding import Inference, construct, inference_method
+from binding import Inference, construct, inference_method
 
 
 @dataclass

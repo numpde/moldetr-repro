@@ -29,20 +29,8 @@ from provider_core.uploads import UploadInputRejected
 from provider_core.upload_workspace import UploadWorkspace
 from provider_core.validation.errors import ValueRejected
 
-if __package__:
-    from model.binding import InputReader
-
-    from model.wire import (
-        CenterWindow,
-        ExplicitWindow,
-        InspectionRequest,
-        InputSelection,
-        PreparationRequest,
-        PreparedInput,
-    )
-else:
-    from binding import InputReader
-    from wire import CenterWindow, ExplicitWindow, InspectionRequest, InputSelection, PreparationRequest, PreparedInput
+from binding import InputReader
+from wire import CenterWindow, ExplicitWindow, InspectionRequest, InputSelection, PreparationRequest, PreparedInput
 
 
 @dataclass(frozen=True)
