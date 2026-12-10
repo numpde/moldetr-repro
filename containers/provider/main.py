@@ -11,6 +11,7 @@ from provider_core.execution import ConditionRecovery, ObservationRecovery, requ
 from provider_core.delivery_worker import require_delivery_retry_settings
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.provider_clients import ProviderClients
+from provider_core.hello_publisher import fixed_hello_retry_policy
 from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.service_admission import ServiceAdmissionSettings
@@ -21,18 +22,6 @@ from provider_core.configuration import ConfigurationSnapshot
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from application import open_application, DISPLAY_NAME, CONSUMER_ID
-
-
-def new_hello_retry_policy(api, *, retry_seconds):
-    """Pace only SDK-authorized fresh announcements after settled failures."""
-
-    def retry(failure):
-        if api.can_refresh_hello(failure):
-            return retry_seconds
-
-        raise failure
-
-    return retry
 
 
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
@@ -110,7 +99,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         admission=admission,
         clients=clients,
         interpreter_settings=interpreter_settings,
-        load_reporting=load_reporting
+        load_reporting=load_reporting,
     )
 
     def new_service(resources, *, stopping):
@@ -143,7 +132,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
             observation_recovery=observation_recovery,
             condition_recovery=condition_recovery,
             new_hello_retry_policy=partial(
-                new_hello_retry_policy,
+                fixed_hello_retry_policy,
                 retry_seconds=observation_recovery.backoff_max_seconds,
             ),
             on_hello_accepted=None,
