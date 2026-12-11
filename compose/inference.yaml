@@ -1,5 +1,7 @@
 services:
   worker:
+    labels:
+      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"${IMAGE_NAMESPACE}"}}'
     platform: linux/amd64
     command:
     - --role

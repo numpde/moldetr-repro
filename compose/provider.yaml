@@ -4,6 +4,8 @@
 # Deployment files supply this provider's configuration, API trust and credentials.
 services:
   provider:
+    labels:
+      io.nmr-provider-tools.status: '{"provider":{"config":"/config/provider.toml"}}'
     extends:
       file: compose/images.yaml
       service: provider
