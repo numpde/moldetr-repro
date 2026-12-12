@@ -114,6 +114,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
                     consumer_id=CONSUMER_ID,
                     generation=generation,
                     new_session=new_session,
+                    maximum_terminal_bytes=admission.maximum_terminal_bytes,
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,

@@ -83,6 +83,7 @@ state_values = 1
 progress_records = 1
 initialization_seconds = 120
 retirement_seconds = 30
+control_exchange_seconds = 2.0
 
 [execution.operation_policy]
 queue_stop_request_seconds = 5
@@ -117,6 +118,7 @@ state_values = 1
 progress_records = 1
 initialization_seconds = 120
 retirement_seconds = 30
+control_exchange_seconds = 2.0
 
 [input_execution.operation_policy]
 queue_stop_request_seconds = 5
@@ -156,6 +158,7 @@ retirement_seconds = 10
 
 [service]
 lifetime_directory = "/run/provider-lifetime"
+maximum_terminal_bytes = 131072
 maximum_preparations = 1
 allowed_job_states = ["open"]
 
@@ -172,6 +175,9 @@ hello_seconds = 3600
 observation_seconds = 1
 drain_retry_seconds = 30
 settle_seconds = 10
+start_window_seconds = 90
+start_maximum_replays = 1
+discovery_page_size = 50
 
 [service.delivery_retry]
 initial_seconds = 5
