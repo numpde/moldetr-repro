@@ -1,0 +1,916 @@
+MolDeTr: several centers in one Job
+==================================
+
+Status: plan and review only. The feature is not implemented.
+Source baseline: 3b1859f. The declared SDK version is provider-core 0.17.23.
+
+1. What the user will be able to do
+---------------------------------
+
+Submit one processed ¹H spectrum and ask for predictions around several
+chemical shifts in one Job. For example:
+
+    Analyse the processed ¹H spectrum around 3.84, 7.20 and 9.77 ppm
+    using source metadata frequency.
+
+The agreed limit is 1 to 10 centers per Job. The provider must support ten
+without asking the user to split the work to fit an internal message limit.
+
+The provider will read the selected spectrum once, prepare the inputs for
+all requested centers, and pass them through the model together. It will
+return the results in request order, with the shared source facts stated once.
+Errors must say what failed and which results they affect.
+
+This feature must use little new machinery, avoid duplicate code and facts,
+and need as little manual intervention as possible. A single-center Job will
+use the same path as a ten-center Job.
+
+Priority gradient: from inevitable requirements to unnecessary ceremony
+
+The gradient is deliberately steep. Spend effort at the top. Lower items must
+not displace a working, understandable implementation of the agreed feature.
+
+G0. Must hold. The agreed input, ten-center support, correct scientific units
+    and row attribution, true batching, truthful errors, source membership
+    and safe resource ownership. A violation blocks release.
+G1. Prevent likely failure and manual recovery. Trace a real path to queue
+    deadlock, discarded diagnostics, delivery refusal, unsafe replay or a
+    rollout that needs manual repair. Fix it at the existing owner.
+G2. Simplify the code being changed. Remove obsolete interval branches,
+    duplicated policy and needless wrappers. Prefer a small local change
+    over a new framework or a broad rewrite.
+G3. Defer speculative benefit. General support for several spectra, multiple
+    Jobs in one tensor, new storage, new schedulers and unrelated cleanups
+    are outside this feature without concrete evidence that they are needed.
+G4. Reject ceremony without a failure to prevent. Do not duplicate codec
+    validation, invent identifiers, repeat policy checks at every layer,
+    build tests that merely restate code, or edit for a higher score alone.
+
+For every proposed addition, name the failing situation, the consequence,
+the owner that can prevent it, and the smallest decisive check. If those
+cannot be named, defer it. Mandatory requirements are gates, not weights
+that can be averaged away. A low-priority style preference is not a release
+blocker merely because it was noticed during review. Explicit user copy
+requirements still apply, and should normally need only a direct text check.
+
+2. What the interpreter will provide
+-----------------------------------
+
+After listing the Uploads and inspecting the selected spectrum, the
+interpreter makes one preparation call:
+
+    {
+      "representation_id": "<ID returned by inspection>",
+      "processing": "as_stored",
+      "frequency_mhz": 499.840001672412,
+      "centers_ppm": [3.84, 7.20, 9.77]
+    }
+
+The spectrum reference, processing choice and frequency appear once.
+The centers are plain numbers. There are no objects containing repeated
+source settings for each center.
+
+The proposed typed input replaces the current InputSelection fields:
+
+    @dataclass
+    class InputSelection:
+        representation_id: str
+        processing: Literal["as_stored", "auto"]
+        frequency_mhz: float
+        centers_ppm: list[float]
+        noise_seed: int = 0
+        noise_frac: float = 0.005
+        threshold: float = 0.3
+
+The last three settings keep their current defaults unless the Job requests
+otherwise. Each model input uses those settings independently.
+
+The representation ID is the reference that inspection returns for a spectrum
+inside an Upload. It belongs to the current input session and verified source
+bytes. It is not a permanent file identifier that can be reused in another Job.
+
+The as_stored processing choice means using the stored processed spectrum.
+The provider still prepares model inputs around the requested centers.
+
+The public tool will accept centers only. Remove explicit interval requests,
+requests for sampling or padding settings, and the old center-or-interval
+selection types when their callers have been migrated. Remove the obsolete
+interval instructions and repeated evidence prose at the same time.
+
+Preserve the supplied order, including repeated centers. Do not sort,
+deduplicate, merge overlapping regions, or choose extra centers for the user.
+A repeated center occupies its own list position and receives its own result,
+even when its input numbers happen to match another position.
+
+3. How the work will run
+-----------------------
+
+Step A: keep one source owner
+
+Keep the existing tools for listing Uploads and inspecting a source.
+The interpreter must select an inspected dense, phased, real-absorption ¹H
+spectrum. Frequency comes from the Job instructions or inspected source facts.
+Missing or conflicting facts follow the existing interpretation error path.
+
+Use the inspected representation and metadata to select the processed real
+¹H array. The reader verifies the nucleus, source identity, axis, magnitude
+flag and existing coverage rules. A magnitude flag of false is not proof of
+successful phasing. Phased absorption is a supplied-spectrum applicability
+condition, supported by available source or Job evidence, not a new automated
+quality guarantee. Do not invent a density threshold or phase detector for
+this feature. Preserve the established single-center acceptance rules and
+state any unavailable scientific evidence rather than claim it was verified.
+
+Keep one Job input session, one downloaded copy and the original source
+expiry deadline. Reading another center must not download the Upload again
+or restart its deadline.
+
+Put maximum_centers = 10 in the existing offering configuration. Read it
+through the existing configuration snapshot, advertise that captured value,
+and enforce the count once before preparation work is submitted.
+
+Carry that captured value from open_application through Session to JobInput.
+At the entry to JobInput.prepare_input, check 1 <= center_count <= the
+captured maximum, before refreshing sources or invoking the input worker.
+Use the existing ToolRejected correction path with the actual count and limit.
+InputToolDefinition continues to derive field structure from InputSelection.
+Render the numeric limit into its description and the offering from the same
+captured value. No dynamic type factory, separate schema or second count
+validator is needed.
+
+Do not build another validator. The existing typed codec checks field types
+and finite JSON numbers. The reader continues to check source integrity,
+nucleus, magnitude, coverage and calibration where those facts are known.
+
+Step B: decode once and prepare all centers
+
+The input worker is the existing separate process that reads scientific files.
+Give it one grouped request. It must resolve the selected representation,
+verify the contributing source bytes, decode the spectrum and sort the ppm
+axis once. It then prepares each center from those same decoded data.
+
+Keep the established center calculation:
+
+- Each model input has 6,144 points at 5.12 points per Hz.
+- At frequency f MHz, the spacing is 1 / (5.12 * f) ppm.
+- The first and last positions are the center plus and minus
+  6143 / (2 * 5.12 * f) ppm.
+- At 499.84 MHz, the full span is approximately 2.4004 ppm.
+- The center must lie inside measured source coverage.
+- Interpolate positions covered by the source. Zero-fill positions outside it.
+- Keep the existing requirement for at least two measured points in the
+  resampled input. Do not shift a requested center to make it fit.
+
+Return one prepared group. It contains the source facts once and the numeric
+input and calibration for each requested center, in order.
+
+If a center cannot be prepared, identify that center and preserve the original
+reader error. No model inference has run. The interpreter corrects and
+resubmits the complete selection. No preparation resume token is needed.
+
+Step C: keep one queue entry for the Job
+
+The provider Session owns one Attempt, meaning one provider execution of a Job.
+It keeps the prepared group, hashes the complete ordered input through the
+existing identity mechanism, and retires the input reader once.
+
+The Session then reserves one place in the existing SDK model queue for the
+whole Job. It does not reserve one place per center.
+
+Reserving separate places during preparation can cause a deadlock. The queue
+can fill before preparation finishes, while those entries cannot run until
+the Job reaches its execution phase. One reservation for the complete group
+avoids that problem and keeps cancellation and cleanup with one owner.
+
+Use one outer batch entry per worker call initially. The current setting of
+three counts Jobs, so leaving it unchanged could collect thirty center inputs
+in one call. The recommended initial setting keeps one Job aligned with one
+model batch and one shared model failure.
+
+This does not reduce the provider to one live Attempt. Other Jobs can wait
+under the existing admission and queue limits. Do not add another scheduler.
+
+Step D: compute a real model batch
+
+The resident model worker keeps the loaded detector between calls.
+The model already accepts several inputs together. The current inference
+wrapper uses one input and takes only its first output row.
+
+Change the worker call path as follows:
+
+1. Normalize each prepared input separately, using the current noise seed,
+   noise level and minimum/maximum scaling. Do not normalize the combined
+   group or consume one random stream across all centers.
+2. Stack the inputs into one tensor, a block of numbers with shape
+   [N, 1, 6144], where N is the number of requested centers.
+3. Keep the model in evaluation mode, disable gradient recording and make
+   one model forward call.
+4. Require exactly N output rows and the established group, query and field
+   dimensions before decoding. Derive the expected group and query dimensions
+   from the loaded detector and its established output layout
+   [N, groups, queries, fields], rather than repeating the current defaults
+   as new validation constants. A malformed output is one known group failure,
+   not a prefix of guessed results. Select output row i for center i. Flatten
+   the group and query dimensions within that row, without mixing centers.
+5. Turn each row into predictions using its own calibration and the existing
+   prediction decoder.
+
+Do not join separate regions into a longer spectrum. Do not silently retry
+a failed model batch as individual calls. The initial target is one forward
+call for up to ten valid inputs. Any smaller internal batches need a measured
+resource reason, while preserving the public limit of ten.
+
+No model architecture or checkpoint change is planned.
+
+4. What the report and errors will mean
+--------------------------------------
+
+Use one public report shape for one or several centers:
+
+- provenance: the selected spectrum, source hashes, source metadata,
+  processing and frequency actually used, stated once.
+- regions: the ordered regional results. Each contains center_ppm, calibration
+  and outcome. Calibration records the actual endpoints, sampling and padding.
+  outcome is either PredictionResult, containing predictions, or a small
+  public failure record containing diagnostic.
+
+The successful result therefore carries predictions at
+regions[i].outcome.predictions, or an existing nmr.failure_diagnostic.v1 view
+at regions[i].outcome.diagnostic. Use ordinary typed dataclasses and the
+existing JsonDataclassCodec for these two alternatives, with no extra registry
+or copy of diagnostic validation. A row can contain an empty predictions list.
+
+Do not repeat the complete source record inside every regional result.
+Pair replies with prepared inputs at one owning boundary, using strict ordered
+pairing so a missing reply cannot silently shift the remaining results.
+List position and center identify an entry. No new opaque region IDs are needed.
+
+Change the existing result format identifier to moldetr.prediction_report.v2
+because the public shape changes. This does not require a new schema registry,
+a migration system or extra validation service. Historical results stay intact.
+
+Error policy:
+
+- Source or selection problems keep the existing interpreter correction and
+  interpretation-failure behavior, with the original cause.
+- A preparation refusal identifies the affected center. Inference has not run.
+- A normalization or shared model-forward failure is reported at its actual
+  group scope. Keep one original cause and identify any center known to have
+  triggered it. Do not invent ten independent failures.
+- A failure while decoding one output row stays attached to that center.
+  Successfully decoded neighboring results remain available.
+- An empty prediction list is a valid decoded result, not a decoding error.
+- If every output row fails decoding, return the existing whole-Job
+  MODEL_FAILED outcome. Preserve the regional diagnostics as described below.
+- A lost reply, unverified process exit or unconfirmed retirement remains an
+  unresolved outcome. Do not fabricate results, publish a guessed prefix,
+  replay work or release ownership without the existing confirmation.
+
+Use the existing reporting primitives directly at the Session boundary:
+
+1. Retain the acknowledged Attempt from prepare. A verified group reply returns
+   through its original BatchParticipation. That route, together with the
+   verified prepared source, establishes which Job owns every diagnostic.
+   A matching center value or random diagnostic identifier proves no ownership.
+2. For each failed row, keep its original bounded DiagnosticSnapshot and list
+   position. Apply admit_diagnostic with the captured Attempt reporting settings
+   and secrets. Construct one flat AttemptDiagnostic from that admitted error
+   and the acknowledged Attempt. Preserve its occurrence and source origin.
+3. For a mixed report, put the result of job_diagnostic in that regional
+   outcome.diagnostic field, and emit_operator separately for that occurrence.
+   If projection raises, use unavailable_job_diagnostic on the same view. It
+   retains the occurrence and marks omitted detail. Keep neighboring predictions
+   and the known row failure. The existing AnalysisSuccess path does not
+   automatically perform any of these reporting operations.
+4. For all-row failure, create a truthful public summary snapshot, without
+   inventing another scientific exception. Pass the flat regional views as
+   AnalysisFailure.input_diagnostics, using MODEL_FAILED. Existing terminal
+   reporting projects those views with their own source origins and applies
+   its normal combined-view bounds. Do not re-snapshot all graphs under one
+   source origin or collapse them into a graph that hides later errors.
+5. Use one small private evidence record, encoded through the existing
+   JsonDataclassCodec inside ProtectedEvidence. It holds the result digest
+   when there is a result, plus each failed list position and admitted frozen
+   diagnostic. DiagnosticSnapshot already supports nested codec fields.
+   Supply this record to AnalysisSuccess or AnalysisFailure as appropriate.
+   Do not place raw diagnostic objects in public JSON.
+
+The existing evidence limit is 256 KiB. Check the complete private encoding,
+including nesting overhead. If it cannot fit, encode the same positions with
+compact omitted snapshots instead of their detailed graphs. Make each compact
+snapshot from the existing from_message helper and dataclasses.replace. Keep
+its original occurrence and origin, use a fixed omission message and set
+omitted to true. Do not retain large messages, traceback locations or children
+in that compact view. This fallback has at most ten fixed-shape entries and a
+64-character result digest. Verify its bound once with the existing codec.
+No general graph-trimming service is needed.
+
+Private collection overflow does not change the independently bounded public
+regional views. Keep the original bounded admitted snapshots on the Session
+while the Attempt is unsettled and emit individual operator views. Session.retire
+retires resources without clearing those snapshots prematurely. This is bounded
+live retention, not a permanent archive or an unlimited promise to preserve
+arbitrary exception text. Include the retained state in capacity qualification.
+
+Keep at most the first secondary reporting failure on the Session. Attempt its
+operator emission once through the existing reporting path. If that sink also
+fails, retain the secondary failure and original science without recursively
+calling the failed sink. Projection failure uses the unavailable regional view
+described above. Operator failure does not replace or erase a scientific result.
+
+If even the fixed-shape fallback cannot be encoded or admitted, retain the known
+scientific outcomes and original errors on the original Session and raise the
+existing AnalysisOutcomeUnresolved from that operational error. No publishable
+payload was established. This does not relabel the science, authorize replay or
+release ownership. Both mixed and all-row-failed paths use this same evidence
+helper. Exercise ordinary, oversized and encoding-failure paths with the existing
+lanes. No permanent archive after delivery acknowledgement is promised.
+
+5. Capacity must support the agreed ten centers
+----------------------------------------------
+
+Follow every transfer, not just the model call. A grouped request can compute
+successfully and still fail while returning prepared arrays or delivering the
+final report if an old size limit is left in place.
+
+Current limits that must be checked together:
+
+- Input worker reply: 256 KiB at both the host and operation limits.
+  Ten prepared arrays must pass from the input worker to the provider.
+- Model queue entry: 512 KiB for one encoded entry.
+  The entry will now contain a complete Job rather than one center.
+- Model queue total: 2 MiB for waiting and dispatched encoded inputs.
+- Model worker request: 2 MiB at both the host and operation limits.
+- Model worker reply: 256 KiB at both the host and operation limits.
+- Final API request allowance per Attempt: 128 KiB, fixed in JobService.
+- Total service space reserved for pending final requests: 512 KiB.
+- Private outcome evidence: 256 KiB.
+- API result document: 768 KiB, separate from its Base64 request envelope.
+- API complete-request body: 2 MiB, fixed by the pinned SDK protocol.
+  Its actual encoded size must fit both that ceiling and the Attempt allowance.
+- API fail-request body: 16 KiB. Increasing the completion allowance does not
+  enlarge this separate failure-protocol limit.
+- Declared model worker memory: 4 GiB.
+
+Ten arrays can require roughly 1.5 MiB of compact JSON when floating-point
+values have long decimal representations. The tensor itself is not the whole
+memory cost. Intermediate model computations also grow with batch size.
+These are reasons to measure and revise internal settings, not reduce the
+public center limit.
+
+One small shared SDK change is needed at this baseline. JobService uses the
+fixed 128 KiB final-request allowance both when checking capacity and when
+constructing the Attempt controller. Raising only worker limits or the total
+pending allowance cannot change that per-Attempt limit.
+
+Expose one setting at the owning SDK boundary, preferably JobOffering, and use
+that value for both the capacity check and reservation. Preserve the current
+default for other consumers. Supply the MolDeTr value from the existing TOML
+configuration capture. Do not add another settings loader or quota framework.
+Publish and adopt this SDK change through the normal package workflow.
+
+Choose revised byte settings from actual encoded documents:
+
+- Include the complete prepared group and its enclosing message.
+- Include predictions, shared provenance, regional calibration and diagnostics.
+  The current model has eight groups and ten queries, allowing up to eighty
+  candidates per center before merging.
+- Include Base64 expansion and the final API request fields.
+- Preserve the three-live-Attempt envelope by setting total pending capacity
+  to at least three chosen per-Attempt allowances. Verify admission with three
+  maximum reservations. The current 512 KiB total cannot support three 256 KiB
+  reservations. Revise that total with the allowance, using the same snapshot.
+- Use the existing SDK allowance-range check, including its 2 MiB upper bound.
+  Invalid configured allowances must fail configuration admission before START.
+  Actual report size is known after inference. Check it through complete_body
+  and its existing protocol owner, not through a guessed pre-START result.
+- Change matching host and operation limits together.
+- Keep interpreter feedback limits separate from the successful prepared-array
+  return path. Increase only the limits that own the affected transfer.
+- Measure peak memory and execution time for the actual ten-input model batch.
+
+Do not clip predictions, erase causes or invent a partial result to fit a
+message. If the selected implementation needs a larger scope than this plan,
+record the evidence and revise the plan before expanding it.
+
+6. Files and owners that must change
+-----------------------------------
+
+model/wire.py
+    Replace the center-or-interval selection with the agreed center list.
+    Define grouped preparation and prediction records, including a distinction
+    between group failures and failures while decoding individual outputs.
+
+model/input.py
+    Separate source resolution and decoding from per-center interpolation.
+    Remove the retired interval preparation path and preserve center geometry.
+
+model/binding.py
+    Accept grouped preparation, run the real tensor batch and preserve error
+    scope. Keep the existing model loading and checkpoint checks.
+
+containers/provider/job_input.py
+    Use the grouped input directly. Remove obsolete proposal wrappers,
+    interval-quote checks and repeated explanation fields. Keep source
+    membership, correction and retirement with their existing owners.
+
+containers/provider/application.py
+    Own one prepared group and queue participation. Hash the complete ordered
+    input, build the shared-provenance report and connect regional errors to
+    existing reporting and private evidence.
+
+containers/provider/prompts/interpreter.md and tools.toml
+    Describe one spectrum and up to ten ordered numeric centers. Remove
+    requests for interval endpoints, sampling and padding decisions.
+
+Both deployment config/provider.toml files
+    Declare offering.maximum_centers = 10 once per deployment. Initially use
+    one outer batch entry. Set transfer and reservation limits from the
+    qualification evidence, without changing unrelated policies.
+
+containers/provider/main.py
+    Pass the chosen final-request allowance to the SDK offering. Advertise
+    the same captured center limit that input admission uses.
+
+containers/provider/about/hello.md, provider.md and README.md
+    Explain centers only, actual batching, result order and error behavior.
+    Keep the largest-coupling limitation. Update direct numeric-call examples.
+
+Existing unit, provider and model tests and fixtures
+    Migrate the affected callers and add the meaningful cases listed below.
+    Do not introduce a parallel test harness or leave contradictory examples.
+
+Shared SDK job_service.py and focused tests
+    Expose one final-request allowance and use it consistently for capacity
+    checks and reservation. Preserve existing defaults for other providers.
+
+Affected package declarations and locks
+    Adopt the published SDK change using the existing package owner. Do not
+    upgrade unrelated scientific dependencies.
+
+The provider and both scientific services share packaged Python declarations.
+Build and deploy a compatible provider and CPU-worker set. The input reader
+and model service use that worker image, so updating only the provider is not
+sufficient. Do not claim or activate CUDA qualification in this CPU rollout.
+
+No new API route, result database structure, GUI parser, model architecture
+or checkpoint is expected. The API carries provider result bytes with a format
+identifier, and the GUI can display generic JSON. Check those assumptions
+against the selected releases before activation.
+
+7. End-state quality criteria
+-----------------------------
+
+These criteria describe the working feature after implementation and deployment.
+A review of this plan assesses whether it covers the criteria. It does not
+prove that the feature works or has been deployed.
+
+The agreed API, ten-center limit, source ownership, correct scientific
+attribution, truthful error scope and preservation of original causes are
+mandatory. A failure in any of these blocks acceptance regardless of scores.
+
+Q1. Correct user contract and scientific results
+
+    Required: one spectrum, shared settings once, 1 to 10 plain numeric
+    centers, original order and the established center calculation. Every
+    output uses the calibration for its own requested center.
+
+    Failure example: the second result uses the third center calibration,
+    or an eleventh input is silently dropped.
+
+    Proof: preparation and codec cases for one and ten centers, distinct
+    centers, source coverage edges, and comparison with the established
+    single-center calculation.
+
+Q2. Actual batching and efficient preparation
+
+    Required: one source decode and one model forward for a valid Job group.
+    Each center keeps independent normalization and seeded noise.
+
+    Failure example: ten centers cause ten forwards, or normalization uses
+    one minimum and maximum across all inputs.
+
+    Proof: observations at the real decode and model-call boundaries, plus
+    comparison with separate single-center inference using identical settings.
+    Specify the numerical tolerance before comparing outputs, based on the
+    precision and observed repeatability of the execution backend. Check row
+    correspondence and the decoded scientific values, not only tensor shape.
+
+Q3. Transparent errors and honest outcomes
+
+    Required: preserve causes, occurrences, affected centers and actual scope.
+    Separate known failures from unknown results. Empty detections are valid.
+
+    Failure example: one model exception becomes ten unrelated errors, or a
+    lost reply is presented as a failed scientific prediction.
+
+    Proof: failures introduced at preparation, shared inference, individual
+    decoding, all-row decoding, transport and retirement. Inspect both public
+    reports and retained or operator diagnostics.
+
+Q4. Parsimony, DRYness and maintainability
+
+    Required: one authority for each configurable policy, consistently derived
+    source and calibration facts, one path for one or ten centers, small typed
+    records and direct ownership. Remove unused interval
+    paths. Use established modern Python practices and existing codecs.
+
+    Failure example: independent copies of the center limit appear in the
+    prompt, provider and worker, or a new generic validation framework is
+    introduced to check fields the codec already owns.
+
+    Proof: source-aware review of the actual diff and callers. Ruffer formats
+    touched Python and substantive findings are addressed without naming-only
+    churn or blanket suppressions.
+
+Q5. Resilience and least babysitting
+
+    Required: existing owners handle queueing, cancellation, source retirement
+    and delivery. A known bad Job does not stop unrelated Jobs. Uncertain work
+    is not replayed or force-released. Normal operation needs no manual batch
+    splitting, scratch deletion or lease removal.
+
+    Failure example: cancellation kills another Job, or queue space is held
+    by entries that can never become ready.
+
+    Proof: focused native cases with queue pressure, a second Job able to
+    progress, cancellation and unconfirmed retirement. Observe the resource
+    owner rather than substitute a sleep or an intermediate acknowledgement.
+
+Q6. Capacity and consistent configuration
+
+    Required: ten centers fit every preparation, inference, evidence and
+    delivery transfer, with measured memory and timing headroom. Settings come
+    from the existing consistent configuration capture.
+
+    Failure example: inference succeeds but the old per-Attempt allowance
+    refuses the Base64 final request.
+
+    Proof: actual codec sizes, reservation tests, target-worker measurements
+    and native configuration admission. State the operating envelope before
+    activation: at most three live Attempts and one model group executing,
+    enforced by the captured admission and batch settings, the largest
+    permitted encoded reports and diagnostics, and the co-resident processes.
+    Record numeric byte budgets, peak memory, observed variation and remaining
+    memory and deadline margins. Admission must cover that envelope rather
+    than only a convenient small example. A deadline is an actual execution
+    or source-expiry deadline, not a stop-request timeout. An unexplained
+    limit breach or unmeasured margin blocks activation. Do not truncate
+    results to pass.
+
+Q7. Delivery and user-facing reviewability
+
+    Required: a coherent committed artifact is qualified, deployed and read
+    back. Source, image, runtime and API evidence remain distinct. Public text
+    uses plain English, ¹H and meaningful line breaks, with no semicolons or
+    apostrophes.
+
+    Failure example: passing unit tests are described as deployment proof,
+    or the live offering still advertises the retired interval interface.
+
+    Proof: exact artifact identity, native qualification and deployment
+    records and API acceptance. Read the accepted description and an actual
+    grouped result as a user. Confirm rollback restores compatible artifacts
+    and does not advertise behavior that the running code cannot provide.
+
+Q8. Useful regression checks and proportionate effort
+
+    Required: verify the changed scientific and ownership boundaries through
+    the existing lanes. Each new check must distinguish the intended behavior
+    from a realistic failure. When a bug is found, identify its root cause
+    and add a general regression at the owning boundary where useful.
+
+    Failure example: a mock merely returns a prepared group while nothing
+    proves the real model receives several rows, or frequent complete suite
+    runs displace the relevant capacity and failure checks.
+
+    Proof: the lane-to-proof map in section 9, the failing behavior each new
+    case would catch, and a batched qualification record near integration.
+    Explain deliberate omissions. No test count or coverage percentage is a
+    substitute for those observations.
+
+Q9. Complete and honest QA/QC iteration
+
+    Required: apply relevant skills one at a time. Verify findings against the
+    actual artifact, fix confirmed issues, validate and revisit earlier reviews
+    affected by changes. Keep the criteria and reviewed revision identifiable.
+    Repeat a complete applicable review pass until no new actionable finding
+    remains. Here, actionable means a verified G0 to G2 issue in this feature
+    or an unmet explicit user requirement. Record G3 and G4 suggestions with
+    their disposition. Reopen them only when evidence shows a concrete failure
+    or the agreed scope changes. Report unresolved work and unperformed checks.
+
+    Failure example: reviewers grade an older revision, an unverified criticism
+    causes a rewrite, or a favorable panel score is substituted for a missing
+    lifecycle check.
+
+    Proof: record the skill, revision, scope, inspected evidence, verified
+    finding, priority, disposition and recheck for each review. Preserve earlier
+    panel scores and distinguish plan acceptance from implementation evidence.
+    A lower-priority preference cannot manufacture additional mandatory gates.
+
+Plan-review scoring anchors:
+
+- 10: adequate positive evidence and no material actionable omission within
+  the assigned plan criterion.
+- 9: a bounded gap that needs correction or a specified proof.
+- 7 to 8: a substantive unresolved issue.
+- Missing proof is marked missing, not assumed successful.
+
+Do not average away a weak criterion or change a criterion to improve a score.
+Plan ratings give no implementation or deployment credit.
+
+8. Implementation checklist
+---------------------------
+
+[ ] Confirm the source baseline and preserve unrelated work.
+[ ] Settle the grouped types and the distinction between group and regional
+    failures, including the all-rows-failed policy.
+[ ] Replace the old selection path instead of adding a second mode.
+[ ] Implement decode-once preparation and the real tensor batch.
+[ ] Keep shared provenance once and calibration beside each center.
+[ ] Connect errors to the existing reporting and private evidence paths.
+[ ] Add the shared SDK capacity setting and preserve defaults for other users.
+[ ] Capture center and byte policies through the existing configuration owner.
+[ ] Update affected callers, fixtures, examples and public descriptions.
+
+9. Qualification checklist
+--------------------------
+
+Use the existing lanes. Group focused checks near integration. Do not rerun
+the full suite after every edit or write tests that only repeat the
+implementation. If a defect appears, identify its broader failure class and
+add the smallest useful regression at the owning boundary.
+
+Lane-to-proof map, run from the named repository:
+
+- MolDeTr: make test/unit DOCKER_CONTEXT=<selected-context>
+  Includes normative and adversarial suites. Extend the existing input,
+  interpretation, binding, application and batch-diagnostics files for count
+  admission, decode-once geometry, ordered attribution, row failures and exact
+  grouped codec sizes. Use long float encodings and permitted large reports.
+- MolDeTr: make test/provider DOCKER_CONTEXT=<selected-context>
+  Includes normative and adversarial suites. Extend existing session-reporting
+  and provider cases for mixed and all-row errors, origins, bounded evidence,
+  reporting failures, queue pressure, cancellation and unrelated Job progress.
+- MolDeTr: make test/operator
+  Includes normative and adversarial suites. Extend configuration and capacity
+  cases for matched transfer limits, the captured offering limit, pending
+  terminal reservations and unchanged admission of unrelated defaults.
+- MolDeTr: make test/model DOCKER_CONTEXT=<selected-context> PROFILE=worker-cpu
+  Extend tests/model/check.py and input_check.py to prepare several centers
+  through the real input worker, compare batched inference with single-input
+  execution, observe one decode and forward, and record native resource use.
+  Include ten centers through real grouped request and reply serialization.
+- SDK: make tests/unit/provider-core DOCKER_CONTEXT=<selected-context>
+  WHEELHOUSE=<verified-cache> TEST_PATTERN=test_job_service.py
+  Extend normative and adversarial JobService cases to prove the configured
+  terminal allowance reaches both precheck and claim, and the default remains
+  128 KiB. Cover an insufficient total pending budget without starting a Job.
+  Exercise the real complete_body encoder and Attempt ownership boundary for
+  Base64 request size, the fixed 2 MiB complete-request ceiling, the 16 KiB
+  failure-body ceiling and reservation refusal in the matching installed SDK
+  tests. Invalid configured allowances fail before START. Exercise actual body
+  encoder boundaries after a result exists. Use existing test_execution.py and
+  test_attempt_request.py cases rather than add a parallel harness.
+- SDK release: use existing package and contract qualification required by the
+  native package publication owner. Preserve its exact artifact evidence.
+- Deployment: native configuration admission, readiness, accepted offering
+  readback and an authorized multi-center Job prove the deployed delivery path.
+  Unit tests do not supply this evidence.
+
+The angle-bracket values select the existing context and verified dependency
+cache. These are command templates, not a request to create a new environment.
+Record exact executed commands, test selection, source and image identities,
+results and omissions. CPU qualification does not qualify CUDA. No new harness
+or always-running benchmark is needed.
+
+[ ] One center agrees with established preparation and inference, using an
+    explicit numerical tolerance where the execution method requires one.
+[ ] Three centers produce ordered outcomes with correct provenance.
+[ ] Ten centers complete preparation, a true model batch and delivery.
+[ ] Repeated centers and overlapping inputs preserve request order.
+[ ] Invalid count and out-of-coverage centers fail without inference or hidden
+    correction.
+[ ] Noise and normalization agree with separate inference.
+[ ] Shared forward failures keep one original cause and the affected scope.
+[ ] Individual decode failures preserve successful neighboring results.
+[ ] Empty detections are not confused with decode failures.
+[ ] All-row decoding failure follows the selected whole-Job failure policy.
+[ ] Missing replies, wrong reply counts, process loss and unconfirmed
+    retirement do not produce guesses or replay.
+[ ] Queue pressure and cancellation do not strand unrelated work.
+[ ] Source retirement finishes before its owned files are released.
+[ ] Large predictions and diagnostics fit all relevant encoded budgets,
+    including private evidence and Base64 delivery.
+[ ] The real tensor batch fits target CPU memory and time allowances.
+[ ] Changed Python is Ruffer-formatted and substantive findings are resolved.
+
+10. QA/QC sequence
+------------------
+
+Apply relevant QA/QC skills one at a time. Complete a review, verify its
+findings, fix confirmed issues and recheck before moving to the next review.
+Revisit an earlier review when a later change affects its conclusion.
+
+For the implemented feature, all six review areas below apply. This current
+note can review proposed ownership and source feasibility, plus its own
+clarity and completeness. It cannot complete code, image, runtime or API
+qualification. Record those as future work rather than treating them as a
+reason for endlessly re-reviewing a plan.
+
+For the implemented feature, the reviews must cover:
+
+1. end-state-refactoring: review the final ownership and API design. Remove
+   obsolete paths and unnecessary machinery, while preserving the boundaries
+   that own real facts.
+2. self-explanatory-code: review types, shared facts, resource lifetimes and
+   readable local decisions. Apply code-beauty separately if the actual diff
+   needs its additional structural review.
+3. write-helpful-errors: trace the actual condition, cause, renderer and
+   recipient for each changed error surface.
+4. improve-user-facing-text, then iE in separate passes: review the tool,
+   offering and examples in context. Use independent reader checks where
+   interpretation can change a decision.
+5. containerized-development: review the source, image, filesystem, resource,
+   deployment and cleanup grants actually affected. Apply clean-house only
+   for owned task scratch and artifacts whose owner authorizes retirement.
+6. critical-panel: independently assess the integrated scientific and delivery
+   evidence against the fixed criteria. Use sanity-check only if the task
+   drifts or repeated corrections require a rethink, as that skill directs.
+   It is not a routine qualification lane.
+
+Select applicability from the actual diff and the skill instructions. These
+named passes have direct coverage of this feature. Extra skills need a concrete
+uncovered failure, not merely a matching keyword.
+
+For each review record: relevant skill, reviewed revision and scope, inspected
+evidence, finding, its G0 to G4 priority, verified disposition and recheck.
+For an omitted review or check, state why it is inapplicable or remains open.
+
+Use each relevant skill separately within this sequence. Do not treat a single
+panel score as a substitute for the separate source, lifecycle and runtime
+checks. Repeat a full pass until it finds no new actionable issue under the
+Q9 definition. A verified fix that changes an earlier conclusion reopens that
+review. An unrelated preference does not. Record unresolved issues and checks
+not performed. Keep one review record rather than duplicate ledgers.
+
+11. Release and deployment checklist
+-----------------------------------
+
+[ ] Publish and adopt the small shared SDK change through the existing package
+    workflow. Preserve the defaults and behavior of other consumers.
+[ ] Build the provider and CPU-worker images from reviewed committed source
+    and pinned dependencies using the native offline build workflow.
+[ ] Before replacement, record the incumbent provider and worker image
+    identities, configuration revision and API-accepted offering. Confirm the
+    native owner retains those compatible artifacts for recovery.
+[ ] Run configuration and capacity admission before replacing services.
+[ ] Let the deployment owner retire the provider cooperatively and confirm a
+    clean exit before replacing affected workers.
+[ ] Start a compatible provider and worker set. Do not force container removal,
+    delete leases or replay unresolved work.
+[ ] Check worker readiness, provider connection and the exact API-accepted
+    offering, including centers only and the ten-center limit.
+[ ] Run one authorized end-to-end Job with several centers. Inspect the actual
+    accepted report, provenance and errors.
+[ ] Verify unrelated providers remain unchanged.
+[ ] Qualify restoration of the retained compatible artifacts through the
+    existing deployment owner. Record the exact supported artifact selection
+    and commands, restored provider and worker identities, configuration,
+    readiness and accepted-offering readback. No automatic rollback lane is
+    assumed. If production recovery is needed, collect the same evidence from
+    the actual restored set. No forced removal or replay is permitted to make
+    a recovery demonstration pass.
+[ ] Keep native evidence under its retention policy. Clean only owned scratch
+    through its owner.
+[ ] Verify published revisions and clean source state.
+
+If admission fails before replacement, preserve the incumbent service.
+If a failure follows a change, use the native deployment and recovery owner
+to assess and restore a compatible provider and worker set. Do not advertise
+new behavior while an older implementation is running. Do not rewrite stored
+historical results when changing the report format.
+
+12. Critical-panel record
+-------------------------
+
+Criteria revision C1, after an independent read-only challenge:
+
+- Accepted: make the numerical comparison tolerance explicit, check the
+  model output row count and dimensions, and define the capacity envelope.
+- Accepted: require one policy authority and consistent derived facts rather
+  than literal removal of every repeated representation of a fact.
+- Accepted: identify the existing qualification lanes and separate QA/QC
+  reviews. A complete repeat of applicable reviews is still required by the
+  requested QA/QC workflow.
+- Rejected: remove the punctuation constraint. This is an explicit user
+  requirement for authored copy, not a substitute for scientific evidence.
+
+No criterion has implementation or deployment proof yet. Plan grades below
+assess coverage and feasibility of the proposed work only.
+
+Round 1: P1 plan body SHA-256
+39b8b4379a6a653ff98d177df0d413b612e26a8257296582b875a531b1e63f28
+Criteria: C1. Four reviewers, separate assignments, read-only investigation.
+
+Science reviewer: Q1 9/10, Q2 9/10.
+Errors reviewer: Q3 8/10, Q5 9/10.
+Maintainability reviewer: Q4 9/10.
+Delivery reviewer: Q6 9/10, Q7 9/10.
+
+Accepted G1: settle the regional error composition and private evidence path.
+Use existing flat AttemptDiagnostic source views, existing input_diagnostics
+and one private evidence record. Make oversized collection behavior explicit.
+Accepted G0: identify expected model axes from the loaded detector.
+Accepted G2: name JobInput.prepare_input as the one count-admission owner.
+Accepted G1: map transfer, reservation and lifecycle proof to existing lanes.
+Deferred to implementation: numerical, resource and lifecycle execution proof.
+Those checks cannot run against a plan and have not been claimed successful.
+
+The maintainability reviewer accidentally read this review-record section.
+Its findings are retained, and fresh final review is required. Its initial
+whole-file hash comparison was not a mismatch in the frozen plan body.
+The supplied identity covers sections 1 to 11, excluding this changing record.
+
+Criteria revision C2 follows explicit user additions:
+
+- Add the steep G0 to G4 priority gradient. Every addition needs a concrete
+  failure, consequence, natural owner and smallest useful check.
+- Add Q8 for useful general regressions and proportionate qualification.
+- Add Q9 for verified, sequential and honestly recorded QA/QC iteration.
+- Keep Q7 focused on deployed behavior and user-facing evidence.
+- Q1 to Q6 remain unchanged. Reassess the revised integrated plan.
+
+Independent C2 criteria challenge, before grading:
+
+Accepted: define actionable closure around verified in-scope G0 to G2 issues
+and explicit user requirements. G3 and G4 suggestions are recorded without
+restarting all reviews unless evidence makes them necessary. Clarify that all
+six feature reviews apply after implementation, while this note can establish
+only plan feasibility, clarity and completeness. Keep one review record.
+
+Round 2: P2 plan body SHA-256
+60a82752173250a60bc0ab14d7a0b48d2b61e271131881523597fb5abfc5dade
+Criteria: C2. Fresh reviewers with separate assignments, sections 1 to 11 only.
+
+Science reviewer: Q1 9/10, Q2 10/10, Q4 10/10.
+Errors reviewer: Q3 8/10, Q5 9/10.
+Capacity reviewer: Q6 8/10, Q8 9/10.
+Delivery reviewer: Q7 provisional 9/10, Q9 provisional 9/10, with 10/10
+conditional on whether an explicit skill map was needed.
+
+Accepted G1: name the 2 MiB complete-request and 16 KiB failure-body protocol
+ceilings, distinguish invalid settings from sizes known only after computation,
+and reserve enough total capacity for three chosen per-Attempt allowances.
+Rejected part of the capacity finding: SDK require_capacity already rejects
+allowances above its protocol maximum. Do not add a duplicate validator.
+Accepted G1: name the public regional diagnostic field, projection fallback,
+compact private fallback and secondary reporting-failure retention owner.
+Private evidence omission does not automatically omit public scientific output.
+Accepted G2: name applicable skills and the compatible-restoration evidence.
+Accepted G2: distinguish a phased-source applicability condition from automatic
+phase verification. Preserve existing source rules without inventing thresholds.
+
+Several reviewers compared the supplied plan-body hash to a whole-file hash.
+The coordinator rechecked the body identity. It remained unchanged throughout
+this round. The historical record is deliberately excluded from that identity.
+Use a frozen body-only review copy next to make that distinction unambiguous.
+
+Round 3: P3 plan body SHA-256
+d1b0ae347ecaa5cce8800f863a0be71d8f30ccf27ba9b430330d75fb9185387f
+Criteria: C2. Three fresh read-only reviewers used a frozen body-only artifact.
+Its whole-file hash matched the supplied plan-body identity.
+
+Science reviewer: Q1 10/10, Q2 10/10, Q4 10/10.
+Errors reviewer: Q3 10/10, Q5 10/10, Q9 10/10.
+Delivery reviewer: Q6 initially 9/10, Q7 10/10, Q8 10/10.
+The coordinator asked which concrete plan action the Q6 deduction required.
+The reviewer found none and corrected Q6 to 10/10, distinguishing plan coverage
+from resource measurements that remain mandatory before activation.
+
+No new actionable plan finding was reported in those assigned reviews.
+No feature implementation, runtime qualification or deployment is claimed.
+
+Final source check of skill applicability found one G2 correction: sanity-check
+is for task drift and reconsideration, not routine scientific qualification.
+Keep critical-panel as the final assessment and apply sanity-check only under
+its actual triggering conditions. Recheck this small correction and audit the
+complete documentation diff before commit. No other feature-plan change.
+
+P4 narrow recheck: plan body SHA-256
+fc785fafeb4c87d4125f6988be55563d542bee8bc540677ef643b5933d02c095
+The errors and QA/QC reviewer checked the corrected skill applicability against
+the actual instructions. Q9 remains 10/10. Q3 and Q5 are unaffected. The other
+P3 assessments remain applicable because their plan text did not change.
+All nine plan criteria now have 10/10 assessments, with no new actionable
+planning issue. This grants no implementation or deployment credit.
+
+Documentation audit and scope limits:
+
+An independent read-only audit of the actual new-file diff found no actionable
+issue and no private operational details. The current note passed direct body
+identity, whitespace, ¹H and punctuation checks. The final plain-English and
+source-alignment pass found no new actionable issue. Only this requested note
+changed. No feature tests, builds, API calls or deployment actions were run.
+Implementation, resource qualification and activation remain future work.
