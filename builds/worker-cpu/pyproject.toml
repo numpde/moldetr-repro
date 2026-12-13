@@ -3,7 +3,7 @@ name = "moldetr-worker-cpu"
 version = "1"
 requires-python = "==3.14.10"
 dependencies = [
-    "nmr-input[scientific]==0.2.7",
+    "nmr-input[scientific]==0.2.8",
     "nmrglue==0.11",
     "scipy==1.16.3",
     "rdkit==2025.9.4",
@@ -27,5 +27,5 @@ index = "https://pypi.org/simple"
 provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/991d87d29a0333bdba760f6b192c9514bc7cd4fb/simple/provider-core.html"}
 torch = {wheel = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl", sha256 = "f089c94912c955269a20e5fee6b6a371209b610849c9ece26e908a748d87a723"}
 
-nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/efddcb67db674d4c86a63ee7ab99ffd550dd344e/simple/nmr-input.html"}
+nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/bccab58261173a69ff9bf43b5ccd6be3b12ee322/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/13546d6b8a9aebccde4607fb6bfc09de562bf564/simple/nmr-diagnostics.html"}
