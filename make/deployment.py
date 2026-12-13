@@ -22,30 +22,6 @@ deployment = tomllib.loads(request['configuration'])
 print(json.dumps(application.source_capacity(deployment)))
 '''
 
-NATIVE_CAPACITY_CHECK = '''import json, sys
-from pathlib import Path
-from binding import source_staging_bytes
-from provider_core.deployment_capacity import require_source_capacity
-from provider_core.deployment_errors import SourceCapacityRejected
-from provider_core.diagnostics import failure_evidence, write_stderr
-request = json.loads(Path(sys.argv[1]).read_text())
-try:
-    require_source_capacity(
-        request['service'],
-        scratch_path=request['scratch_path'],
-        retained_bytes=request['retained_bytes'],
-        staging_bytes=source_staging_bytes(),
-        working_bytes=request['working_bytes'],
-    )
-except SourceCapacityRejected as error:
-    write_stderr(json.dumps({
-        'operation': 'check source deployment capacity',
-        'failure': failure_evidence(error, secrets=()),
-    }).encode())
-    raise SystemExit(2) from None
-print('true')
-'''
-
 
 def compose_argv(root, deployment, *, api, project=None, extra_files=()):
     root = Path(root).resolve(strict=True)
@@ -149,12 +125,12 @@ def main():
         rendered = json.loads(args.rendered.read_text())
 
         if args.action == 'projection':
-            capacity_probe(args.output, capacity_projection_request(rendered), APPLICATION_PROJECTION)
+            capacity_probe(args.output, capacity_projection_request(rendered), ['-c', APPLICATION_PROJECTION])
         elif args.action == 'native':
             capacity_probe(
                 args.output,
                 capacity_native_request(rendered, json.loads(args.projection.read_text())),
-                NATIVE_CAPACITY_CHECK,
+                ['-m', 'provider_core.deployment_capacity', 'binding'],
             )
         else:
             write_argv(
