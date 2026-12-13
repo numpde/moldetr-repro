@@ -30,16 +30,13 @@ class ConfigurationAdmissionTests(TestCase):
             rendered_path = directory / 'rendered.json'
 
             rendered_path.write_text(json.dumps(rendered))
-            references_path = directory / 'references.argv'
-
-            references_path.write_bytes(b'provider:local\0')
-            image_facts_path = directory / 'images.jsonl'
+            image_facts_path = directory / 'image-facts.json'
             image = {'id': 'sha256:' + 'a' * 64, 'user': '65532:65532'}
 
-            image_facts_path.write_text(json.dumps(image) + '\n')
+            image_facts_path.write_text(json.dumps({'provider:local': image}))
 
-            with patch.object(deployment, 'service_probe') as shared_projection:
-                deployment.provider_config_probe(rendered_path, references_path, image_facts_path, directory / 'config')
+            with patch.object(deployment, 'service_probe', autospec=True) as shared_projection:
+                deployment.provider_config_probe(rendered_path, image_facts_path, directory / 'config')
 
             arguments = shared_projection.call_args.args
 

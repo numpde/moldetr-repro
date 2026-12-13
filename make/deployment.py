@@ -54,15 +54,11 @@ def compose_argv(root, deployment, *, api, project=None, extra_files=()):
     return arguments
 
 
-def provider_config_probe(rendered_path, references_path, image_facts_path, prefix):
+def provider_config_probe(rendered_path, image_facts_path, prefix):
     """Choose the app's probe command; the SDK projects exact generic grants."""
     rendered = json.loads(Path(rendered_path).read_text())
 
-    observed_images = observed_service_images(
-        rendered,
-        references_path=Path(references_path),
-        image_facts_path=Path(image_facts_path)
-    )
+    observed_images = observed_service_images(rendered, ('provider',), image_facts_path=Path(image_facts_path))
 
     service = rendered['services']['provider']
 
@@ -103,7 +99,6 @@ def main():
     config = commands.add_parser('config-probe')
 
     config.add_argument('rendered', type=Path)
-    config.add_argument('references', type=Path)
     config.add_argument('image_facts', type=Path)
     config.add_argument('output', type=Path)
     check = commands.add_parser('require-capacity')
@@ -120,7 +115,7 @@ def main():
         if json.loads(args.result.read_text()) is not True:
             raise ValueError('Native source capacity probe did not confirm admission')
     elif args.action == 'config-probe':
-        provider_config_probe(args.rendered, args.references, args.image_facts, args.output)
+        provider_config_probe(args.rendered, args.image_facts, args.output)
     else:
         rendered = json.loads(args.rendered.read_text())
 
