@@ -17,7 +17,7 @@ x-build-targets: &build-targets
     image: docker.io/curlimages/curl:8.21.0@sha256:7c12af72ceb38b7432ab85e1a265cff6ae58e06f95539d539b654f2cfa64bb13
 
   provider:
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/provider:local"
+    image: "moldetr/provider:local"
     build:
       <<: *build
       context: containers/provider
@@ -33,7 +33,7 @@ x-build-targets: &build-targets
       resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 
   worker-cpu:
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cpu:local"
+    image: "moldetr/worker-cpu:local"
     build:
       <<: *build
       context: containers/worker
@@ -41,7 +41,7 @@ x-build-targets: &build-targets
       target: runner
       args:
         <<: *python314
-        UPSTREAM_PACKAGE: "${UPSTREAM_PACKAGE:?Set UPSTREAM_PACKAGE}"
+        UPSTREAM_PACKAGE: "moldetr"
       additional_contexts:
         model: ./model
         upstream: ./model/upstream
@@ -52,7 +52,7 @@ x-build-targets: &build-targets
       resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 
   worker-cuda:
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cuda:local"
+    image: "moldetr/worker-cuda:local"
     build:
       <<: *build
       context: containers/worker
@@ -60,7 +60,7 @@ x-build-targets: &build-targets
       target: runner
       args:
         <<: *python314
-        UPSTREAM_PACKAGE: "${UPSTREAM_PACKAGE:?Set UPSTREAM_PACKAGE}"
+        UPSTREAM_PACKAGE: "moldetr"
       additional_contexts:
         model: ./model
         upstream: ./model/upstream
@@ -71,7 +71,7 @@ x-build-targets: &build-targets
       resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 
   weights-sanitize:
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/weights-sanitizer:local"
+    image: "moldetr/weights-sanitizer:local"
     build:
       <<: *build
       context: containers/weights-sanitize

@@ -1,4 +1,4 @@
-name: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}-weights"
+name: "moldetr-weights"
 
 # Acquire pinned checkpoints into one retained volume. Model-specific source
 # and sanitizer settings are supplied by model/weights.yaml.

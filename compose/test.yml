@@ -161,7 +161,7 @@ x-test-suites: &test-suites
 volumes:
   checkpoints:
     external: true
-    name: "${IMAGE_NAMESPACE:?}-weights_checkpoints"
+    name: "moldetr-weights_checkpoints"
 
 # Normalize runtime grants from the same suites while retaining their metadata.
 services: *test-suites

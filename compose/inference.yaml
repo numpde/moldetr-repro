@@ -1,11 +1,11 @@
 services:
   worker:
     labels:
-      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"${IMAGE_NAMESPACE}"}}'
+      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"moldetr"}}'
     platform: linux/amd64
     command:
     - --role
-    - "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}"
+    - "moldetr"
     - --socket
     - /run/runner/runner.sock
     - --scratch

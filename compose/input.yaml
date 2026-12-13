@@ -13,11 +13,11 @@ services:
 
   input-worker:
     labels:
-      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"${IMAGE_NAMESPACE}"}}'
+      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"moldetr"}}'
     extends:
       file: inference.yaml
       service: worker
-    image: "${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/worker-cpu:local"
+    image: "moldetr/worker-cpu:local"
     # This reader requires --source-cache for SDK-owned input files and expiry.
     # Prefix the inherited command so role and stop budgets stay shared.
     # The prediction worker runs without source-cache mode.
