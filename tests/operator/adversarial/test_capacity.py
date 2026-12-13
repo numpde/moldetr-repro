@@ -25,3 +25,49 @@ class CapacityBindingTests(TestCase):
             ):
                 with self.assertRaises(ValueError):
                     deployment.main()
+
+    def test_native_plan_binds_the_selected_image_request_and_installed_reader(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            rendered = directory / 'rendered.json'
+            projection = directory / 'projection.json'
+            output = directory / 'native'
+
+            service = {
+                'image': 'selected-native-image',
+                'command': ['--source-cache', '--scratch', '/native-scratch', '--', 'reader'],
+                'tmpfs': ['/native-scratch:size=16m'],
+                'mem_limit': 16777216,
+            }
+
+            rendered.write_text(json.dumps({'services': {'input-worker': service}}))
+
+            projection.write_text(
+                json.dumps(
+                    {
+                        'service': 'input-worker',
+                        'retained_bytes': 4096,
+                        'working_bytes': 1024,
+                    }
+                )
+            )
+
+            with patch('sys.argv', ['deployment', 'native', str(rendered), str(output), str(projection)]):
+                deployment.main()
+
+            self.assertEqual(b'selected-native-image\0', output.with_suffix('.image').read_bytes())
+
+            self.assertEqual(
+                ['-B', '-m', 'provider_core.deployment_capacity', 'binding', '/request.json'],
+                output.with_suffix('.application').read_text().removesuffix('\0').split('\0'),
+            )
+
+            self.assertEqual(
+                {
+                    'service': service,
+                    'scratch_path': '/native-scratch',
+                    'retained_bytes': 4096,
+                    'working_bytes': 1024,
+                },
+                json.loads(output.with_suffix('.json').read_bytes()),
+            )
