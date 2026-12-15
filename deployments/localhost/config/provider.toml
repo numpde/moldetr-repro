@@ -12,17 +12,13 @@ level = "DEBUG"
 # public: facts suitable for any reader.
 # input: scientific facts about sources belonging to the current Job.
 # operator: provider paths, configuration and other operational facts.
-# external: unreviewed exception text, which may mix source and operator details.
-# Here, operators receive all four categories; Job users receive public and
-# permitted input details. Categories are independent, not increasing levels.
-# Known keys and recognizable credentials are always redacted; secret values
-# cannot be enabled. Source access checks still apply to input details.
-# Capture retains external text when either destination enables it, rather
-# than discarding it before the selected reader can see it. These settings
-# affect newly captured failures; they cannot recover previously discarded text.
+# external includes model explanations and unreviewed exception text.
+# Job readers may see both, including any operational details in that text.
+# The SDK redacts known credentials and withholds fields marked secret.
+# Changes apply to newly captured failures.
 [diagnostics]
 operator = ["public", "input", "operator", "external"]
-job = ["public", "input"]
+job = ["public", "input", "external"]
 
 [interpreter]
 directory = "/run/credentials/interpreters/provider/openai-chat-completions.d"
