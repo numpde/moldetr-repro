@@ -3,3 +3,5 @@ MolDeTr detects multiplet positions, proton counts, linewidths and the largest i
 Input selection and preparation use the Job's Uploads; the result records the source hashes, processing and calibration actually used. This model does not infer a complete molecular structure or a complete coupling network.
 
 Missing or ambiguous evidence prevents input preparation; an interpreter failure does not establish that the spectrum is scientifically invalid. CPU validation covers one published example and does not establish general accuracy or CUDA execution.
+
+[MolDeTr source code and licence](https://github.com/smidooo/MolDeTr)
