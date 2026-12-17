@@ -6,6 +6,7 @@
 # HTTPS uses system trust; this target does not claim installed readiness.
 services:
   provider:
+    restart: "on-failure:3"
     extends:
       file: compose/input.yaml
       service: provider
