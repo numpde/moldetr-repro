@@ -5,6 +5,8 @@
 # Real production credentials and admitted proxy/outbox bindings are required.
 # HTTPS uses system trust; this target does not claim installed readiness.
 services:
+  worker:
+    restart: "on-failure:3"
   provider:
     restart: "on-failure:3"
     extends:
