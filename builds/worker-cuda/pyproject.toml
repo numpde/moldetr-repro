@@ -14,7 +14,7 @@ dependencies = [
     "setuptools==78.1.0",
     "cuda-pathfinder==1.6.0",
     "filelock==4.1.1",
-    "provider-core[api]==0.17.54",
+    "provider-core[api]==0.17.56",
     "nmr-diagnostics==0.1.3",
     "torch==2.10.0+cu130",
     "numpy==2.3.5",
@@ -25,7 +25,7 @@ index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
 
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/c6c7f72937dab27c77da7924bdb5c501a80f673d/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/837c02179663a372672a660aafd3f8a635fd287d/simple/provider-core.html"}
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/a44550c58ee0b73a1c6278b2018e0275be22fde0/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/13546d6b8a9aebccde4607fb6bfc09de562bf564/simple/nmr-diagnostics.html"}
 torch = "https://download.pytorch.org/whl/cu130"

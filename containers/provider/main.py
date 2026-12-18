@@ -7,14 +7,10 @@ from hashlib import sha256
 import pathlib
 
 from provider_core.adapters.nmr.v1.hello import hello_body
-from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
-from provider_core.delivery_worker import require_delivery_retry_settings
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.provider_clients import ProviderClients
-from provider_core.hello_publisher import fixed_hello_retry_policy
-from provider_core.job_service import JobOffering, JobService, JobServicePolicy, HostFailurePolicy, serve_provider
+from provider_core.job_service import HostFailurePolicy, JobOffering, prepare_job_service, serve_provider
 from provider_core.lifetime import ProviderLifetime
-from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.shared_grants import SharedGrants
 from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostic_text import configure_logging
@@ -60,31 +56,10 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         }
     )
 
-    policy = JobServicePolicy(**deployment["service"]["policy"])
-
-    observation_recovery = ObservationRecovery(
-        **deployment["service"]["observation_recovery"],
-        on_retry=JobService.retry_notice,
-        on_recovered=JobService.recovery_notice,
+    (admission, new_job_service) = prepare_job_service(
+        deployment["service"],
+        allowed_job_states=frozenset(deployment["service"]["allowed_job_states"]),
     )
-
-    condition_recovery = ConditionRecovery(
-        **deployment["service"]["condition_recovery"],
-        on_retry=JobService.retry_notice,
-        on_recovered=JobService.recovery_notice,
-    )
-
-    admission = ServiceAdmissionSettings.from_config(deployment["service"])
-    allowed_job_states = frozenset(deployment["service"]["allowed_job_states"])
-    delivery_retry = deployment["service"]["delivery_retry"]
-
-    require_execution_settings(
-        allowed_job_states=allowed_job_states,
-        poll_seconds=policy.observation_seconds,
-        task_settle_seconds=policy.settle_seconds,
-    )
-
-    require_delivery_retry_settings(delivery_retry["initial_seconds"], delivery_retry["max_seconds"])
 
     offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
 
@@ -105,7 +80,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     def new_service(resources, *, stopping):
         (provider, new_session, pre_start_delay_seconds) = resources
 
-        return JobService(
+        return new_job_service(
             provider_ref=clients.provider_ref,
             offerings=(
                 JobOffering(
@@ -118,25 +93,12 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,
-            limits=admission.limits,
-            maximum_preparations=admission.maximum_preparations,
             display_name=DISPLAY_NAME,
             description=provider_description,
-            policy=policy,
             new_api=clients.new_api,
             new_delivery=clients.new_delivery,
             stopping=stopping,
             execution_stopping=stopping,
-            allowed_job_states=allowed_job_states,
-            delivery_retry_initial_seconds=delivery_retry["initial_seconds"],
-            delivery_retry_max_seconds=delivery_retry["max_seconds"],
-            observation_recovery=observation_recovery,
-            condition_recovery=condition_recovery,
-            new_hello_retry_policy=partial(
-                fixed_hello_retry_policy,
-                retry_seconds=observation_recovery.backoff_max_seconds,
-            ),
-            on_hello_accepted=None,
             pre_start_delay_seconds=pre_start_delay_seconds,
             diagnostic_secrets=interpreter_settings.diagnostic_secrets,
             load_reporting=load_reporting,
