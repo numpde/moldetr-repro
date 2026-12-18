@@ -2,9 +2,9 @@
 
 import argparse
 import json
-import re
 from pathlib import Path
 
+from hub.deployment import compose_argv as deployment_argv
 from hub.deployment import (
     capacity_probe,
     capacity_projection_request,
@@ -25,31 +25,13 @@ print(json.dumps(application.source_capacity(deployment)))
 
 def compose_argv(root, deployment, *, api, project=None, extra_files=()):
     root = Path(root).resolve(strict=True)
-    directory = root / "deployments" / deployment
-
-    if (re.fullmatch(r"[a-z0-9][a-z0-9_-]*", deployment) is None) or not directory.is_dir():
-        raise ValueError(f"Cannot select {deployment=}: choose an existing deployment")
-
-    arguments = [
-        "compose",
-        "--project-directory",
-        str(root),
-        "--env-file",
-        "/dev/null",
-        "-f",
-        str(root / "compose/inference.yaml"),
-        "-f",
-        str(directory / "compose.yaml"),
-    ]
-
-    if api:
-        arguments.extend(["-f", str(root / "compose/provider.yaml"), "-f", str(directory / "provider.yaml")])
+    arguments = deployment_argv(root, deployment, inference=True, provider=api)
 
     for path in extra_files:
-        arguments.extend(["-f", str(root / path)])
+        arguments.extend(("-f", str(root / path)))
 
     if project:
-        arguments.extend(["--project-name", project])
+        arguments.extend(("--project-name", project))
 
     return arguments
 
