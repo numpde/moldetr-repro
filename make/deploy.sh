@@ -3,9 +3,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "${HUB_RELEASE_ROOT:?Run through make}/tools/deployment.sh"
 deployment_compose_argv() {
-    local root=$1 deployment=$2 output=$3
-    deployment_plan python3 -B -m make.deployment compose-argv \
-        "$root" "$deployment" "$output" --api
+    deployment_plan python3 -B -m make.deployment compose-argv "$1" "$2" "$3"
 }
 
 deployment_admit() {

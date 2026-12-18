@@ -39,7 +39,7 @@ class ConfigurationGrantTests(TestCase):
                             str(client_root),
                             '--host',
                             'unix://' + str(client_root / 'absent.sock'),
-                            *compose_argv(repository_root, deployment_name, api=True),
+                            *compose_argv(repository_root, deployment_name),
                             'config',
                             '--format',
                             'json',

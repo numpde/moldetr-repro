@@ -23,17 +23,8 @@ print(json.dumps(application.source_capacity(deployment)))
 '''
 
 
-def compose_argv(root, deployment, *, api, project=None, extra_files=()):
-    root = Path(root).resolve(strict=True)
-    arguments = deployment_argv(root, deployment, inference=True, provider=api)
-
-    for path in extra_files:
-        arguments.extend(("-f", str(root / path)))
-
-    if project:
-        arguments.extend(("--project-name", project))
-
-    return arguments
+def compose_argv(root: str | Path, deployment: str) -> list[str]:
+    return deployment_argv(root, deployment, inference=True, provider=True)
 
 
 def provider_config_probe(rendered_path, image_facts_path, prefix):
@@ -65,9 +56,6 @@ def main():
     compose.add_argument("root")
     compose.add_argument("deployment")
     compose.add_argument("output")
-    compose.add_argument("--api", action="store_true")
-    compose.add_argument("--project")
-    compose.add_argument("--extra-file", action="append", default=[])
 
     for action in ('projection', 'native', 'images'):
         phase = commands.add_parser(action)
@@ -89,10 +77,7 @@ def main():
     args = parser.parse_args()
 
     if args.action == "compose-argv":
-        write_argv(
-            args.output,
-            compose_argv(args.root, args.deployment, api=args.api, project=args.project, extra_files=args.extra_file),
-        )
+        write_argv(args.output, compose_argv(args.root, args.deployment))
     elif args.action == 'require-capacity':
         if json.loads(args.result.read_text()) is not True:
             raise ValueError('Native source capacity probe did not confirm admission')
