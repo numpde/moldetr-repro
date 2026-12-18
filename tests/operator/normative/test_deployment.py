@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
 
 from make import deployment
 
@@ -35,12 +34,9 @@ class ConfigurationAdmissionTests(TestCase):
 
             image_facts_path.write_text(json.dumps({'provider:local': image}))
 
-            with patch.object(deployment, 'service_probe', autospec=True) as shared_projection:
-                deployment.provider_config_probe(rendered_path, image_facts_path, directory / 'config')
+            deployment.provider_config_probe(rendered_path, image_facts_path, directory / 'config')
 
-            arguments = shared_projection.call_args.args
-
-            self.assertEqual('provider', arguments[1])
-            self.assertEqual(image, arguments[2])
-            self.assertEqual(['--config', '/config/provider.toml', '--check-config'], arguments[4])
-            self.assertEqual([rendered['services']['provider']['volumes'][0]], arguments[5])
+            self.assertEqual([image['id'], ''], (directory / 'config.image').read_text().split('\0'))
+            self.assertEqual(b'--config\0/config/provider.toml\0--check-config\0', (directory / 'config.application').read_bytes())
+            self.assertIn(b'type=bind,src=/configuration,dst=/config,readonly\0', (directory / 'config.grants').read_bytes())
+            self.assertEqual(b'', (directory / 'config.volumes').read_bytes())

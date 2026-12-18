@@ -10,7 +10,7 @@ from hub.deployment import (
     capacity_projection_request,
     capacity_native_request,
     observed_service_images,
-    service_probe,
+    configuration_probe,
     write_argv,
 )
 
@@ -33,19 +33,7 @@ def provider_config_probe(rendered_path, image_facts_path, prefix):
 
     observed_images = observed_service_images(rendered, ('provider',), image_facts_path=Path(image_facts_path))
 
-    service = rendered['services']['provider']
-
-    for volume in service.get('volumes', []):
-        if volume['type'] not in ('bind', 'volume'):
-            raise ValueError(f'Cannot prepare provider preflight: unsupported provider mount {volume["type"]!r}')
-
-    mounts = [volume for volume in service.get('volumes', []) if volume['type'] == 'bind']
-    command = service.get('command')
-
-    if not isinstance(command, list) or not all(isinstance(value, str) for value in command):
-        raise ValueError('Cannot prepare provider preflight: command must be a literal argument list')
-
-    service_probe(rendered, 'provider', observed_images['provider'], prefix, [*command, '--check-config'], mounts)
+    configuration_probe(rendered, 'provider', observed_images['provider'], prefix)
 
 
 def main():
@@ -57,7 +45,7 @@ def main():
     compose.add_argument("deployment")
     compose.add_argument("output")
 
-    for action in ('projection', 'native', 'images'):
+    for action in ('projection', 'native'):
         phase = commands.add_parser(action)
 
         phase.add_argument('rendered', type=Path)
@@ -88,20 +76,11 @@ def main():
 
         if args.action == 'projection':
             capacity_probe(args.output, capacity_projection_request(rendered), ['-c', APPLICATION_PROJECTION])
-        elif args.action == 'native':
+        else:
             capacity_probe(
                 args.output,
                 capacity_native_request(rendered, json.loads(args.projection.read_text())),
                 ['-m', 'provider_core.deployment_capacity', 'binding'],
-            )
-        else:
-            write_argv(
-                args.output,
-                [
-                    service['image']
-                    for service in rendered['services'].values()
-                    if not service.get('profiles')
-                ],
             )
 
 
