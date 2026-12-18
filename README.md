@@ -93,15 +93,23 @@ SDK `AnalysisCalls` and `UploadFileSet` own the shared input-call and verified
 file contracts. The maintained build and test targets below reproduce the
 selected source; local CPU results are recorded below. ProArt runtime
 qualification remains open.
-Wheelhouse 0.2.1 owns metadata-only resolution and verifies cached wheels before
-offline installation. `make packages/lock` refreshes a profile's complete dependency lock
-without downloading wheel payloads. CUDA uses the same declared-target transaction. Its Python 3.14/current SDK and
+
+For a new checkout run `make hub/setup NETWORK_INTERFACE=YOUR_INTERFACE`,
+`make upstream/init`, `make images/acquire` and `make packages/tool`.
+Select the network interface, local Docker context, profile and existing
+pool outside the checkout when prompted. Replace the example values below.
+With a complete pool start at `make build`, which verifies the wheels offline.
+For dependency changes use `packages/prepare`, then `packages/lock` or
+`packages/stage` followed by `packages/apply STAGE=...` after review.
+
+CUDA uses the same declared targets. Its Python 3.14/current SDK and
 input intent requires fresh complete resolution and installed GPU scientific
 qualification before activation; historical lock bytes do not establish that proof.
 
 ```sh
-make build PROFILE=worker-cpu DOCKER_CONTEXT=<context> WHEELHOUSE=<pool>
-make test/unit DOCKER_CONTEXT=<context>
+make packages/acquire PROFILE=worker-cpu DOCKER_CONTEXT=science WHEELHOUSE=/absolute/pool NETWORK_INTERFACE=YOUR_INTERFACE
+make build PROFILE=worker-cpu DOCKER_CONTEXT=science WHEELHOUSE=/absolute/pool
+make test/unit DOCKER_CONTEXT=science
 ```
 
 Image builds and dependency operations retain UTC date-first directories under
@@ -331,14 +339,3 @@ worker-grant projection and the acquisition CLI. `make weights/download` and
 dependency acquisition call those released helpers directly. The local copies
 are removed. Host-source updates and runtime SDK wheel upgrades use separate
 release pins; changing the host pin does not update running providers.
-
-
-The authored infrastructure cutover is source-only until the candidate shared
-bootstrap distribution and complete environment locks are qualified. Ordinary
-resolution must issue the new locks; no generated resolution was hand-written.
-Use `make packages/tool`, `make packages/prepare`, `make packages/lock`,
-`make packages/acquire`, `make packages/check` and `make build` with literal
-`PROFILE`, `WHEELHOUSE`, `DOCKER_CONTEXT` and (for online actions)
-`NETWORK_INTERFACE` selections. `packages/stage` and `packages/apply STAGE=...`
-provide review of one exact retained selection. Runtime and numerical acceptance
-remain separate from authored-source completion.
