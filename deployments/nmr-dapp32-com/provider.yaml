@@ -6,9 +6,9 @@
 # HTTPS uses system trust; this target does not claim installed readiness.
 services:
   worker:
-    restart: "on-failure:3"
+    restart: unless-stopped
   provider:
-    restart: "on-failure:3"
+    restart: unless-stopped
     extends:
       file: compose/input.yaml
       service: provider
@@ -41,6 +41,7 @@ services:
       bind:
         create_host_path: false
   input-worker:
+    restart: unless-stopped
     extends:
       file: compose/input.yaml
       service: input-worker

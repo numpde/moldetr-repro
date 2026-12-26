@@ -325,8 +325,10 @@ The source-cache runner enforces its lease independently of the provider. Runner
 or host death still requires lifecycle-scoped storage removal by deployment;
 a persistent Docker volume alone does not establish that guarantee. No deployed
 cache-lifetime guarantee is claimed here.
-After reader-runner death, replace its container before resuming work; do not
-restart just the runner process inside its existing temporary filesystem.
+Production uses `restart: unless-stopped` for the provider and both workers.
+Docker restarts the entire input worker with a fresh `/run/runner-scratch`
+tmpfs. Never restart just the reader process inside the existing filesystem.
+If scratch survives a restart, replace the container before resuming work.
 
 Host operation records, output suggestions and cleanup use the verified archive
 selected by [hub/release.json](hub/release.json). The existing
