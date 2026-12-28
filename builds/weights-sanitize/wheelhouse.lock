@@ -1,4 +1,7 @@
 {
+  "inputs": {
+    "builds/weights-sanitize/pyproject.toml": "1e017b4d943545a6cc250b829e83396e1b12deea358c495279ec8f8810f3c238"
+  },
   "metadata": {
     "11ef7bb35dab8a394fde6e608221d5cf3e8499401c249bebaeaad760a1a8dec2": "8f49c4404b507182ac953dfd4551641df0bf36ccf67e08ac8a68cce323bf1d4c",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
@@ -12,7 +15,7 @@
     "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5": "b756c2fbfd5be05ac5bdb0ebca61f55618f30f633ed92d88a5687429313a7595",
     "e147c0549f27767ba362f9da434eab9c5dc0045d5304feb602a0af001089fc51": "d3152caeb1486d143b30b1d41fffaaddb7ea95fdc9547ae1135ce697b1a420b5"
   },
-  "project-sha256": "1e017b4d943545a6cc250b829e83396e1b12deea358c495279ec8f8810f3c238",
+  "requested-groups": [],
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
