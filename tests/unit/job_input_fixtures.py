@@ -193,7 +193,7 @@ class JobInputCase(unittest.IsolatedAsyncioTestCase):
             state_values=1,
             progress_records=1,
             initialization_seconds=5,
-            retirement_seconds=0.2,
+            retirement_seconds=5,
         )
 
         await reader_resources.enter_async_context(host)
