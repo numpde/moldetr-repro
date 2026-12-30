@@ -26,6 +26,13 @@ class CapacityBindingTests(TestCase):
                 with self.assertRaises(ValueError):
                     deployment.main()
 
+                self.assertFalse((directory / 'native.skip').exists())
+
+                application.write_text('null')
+                deployment.main()
+
+                self.assertTrue((directory / 'native.skip').is_file())
+
     def test_native_plan_binds_the_selected_image_request_and_installed_reader(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -55,6 +62,7 @@ class CapacityBindingTests(TestCase):
             with patch('sys.argv', ['deployment', 'native', str(rendered), str(output), str(projection)]):
                 deployment.main()
 
+            self.assertFalse(output.with_suffix('.skip').exists())
             self.assertEqual(b'selected-native-image\0', output.with_suffix('.image').read_bytes())
 
             # The host supplies the request path after the installed reader.

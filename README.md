@@ -276,6 +276,11 @@ the installed parser's staging allowance and that headroom must fit both limits.
 Missing policy or an insufficient limit refuses the operation before shutdown;
 this check does not predict model memory use or arbitrary archive expansion.
 
+For adapter changes, update `make/deploy.sh` and `make/deployment.py` together.
+The internal `prepare` step plans configuration and capacity from one Compose
+render. Only an explicit `null` capacity projection produces `inputs/native.skip`.
+Otherwise the native reader must confirm capacity before the config check.
+
 Deployment preflights run offline through the released SDK worker owner, with
 captured request files and only the configuration's read-only file grants.
 They do not mount persistent runtime volumes. The Bash caller joins their

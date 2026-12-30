@@ -26,15 +26,12 @@ class ConfigurationAdmissionTests(TestCase):
                 }
             }
 
-            rendered_path = directory / 'rendered.json'
-
-            rendered_path.write_text(json.dumps(rendered))
             image_facts_path = directory / 'image-facts.json'
             image = {'id': 'sha256:' + 'a' * 64, 'user': '65532:65532'}
 
             image_facts_path.write_text(json.dumps({'provider:local': image}))
 
-            deployment.provider_config_probe(rendered_path, image_facts_path, directory / 'config')
+            deployment.provider_config_probe(rendered, directory)
 
             self.assertEqual([image['id'], ''], (directory / 'config.image').read_text().split('\0'))
             self.assertEqual(b'--config\0/config/provider.toml\0--check-config\0', (directory / 'config.application').read_bytes())
