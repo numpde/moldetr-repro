@@ -276,10 +276,9 @@ the installed parser's staging allowance and that headroom must fit both limits.
 Missing policy or an insufficient limit refuses the operation before shutdown;
 this check does not predict model memory use or arbitrary archive expansion.
 
-For adapter changes, update `make/deploy.sh` and `make/deployment.py` together.
-The internal `prepare` step plans configuration and capacity from one Compose
-render. Only an explicit `null` capacity projection produces `inputs/native.skip`.
-Otherwise the native reader must confirm capacity before the config check.
+Every MolDeTr deployment uses `input-worker`. If the provider returns
+`null` or selects another service in `logs/projection.stdout`, check the
+provider image. Its `application.source_capacity` must select `input-worker`.
 
 Deployment preflights run offline through the released SDK worker owner, with
 captured request files and only the configuration's read-only file grants.

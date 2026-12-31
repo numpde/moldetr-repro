@@ -61,17 +61,13 @@ def main() -> None:
         case ['native', rendered_path, native_prefix, projection_path]:
             rendered_deployment = json.loads(Path(rendered_path).read_text())
             capacity_projection = json.loads(Path(projection_path).read_text())
-            native_request = capacity_native_request(rendered_deployment, capacity_projection)
 
-            # A missing image plan is a failure. Only an explicit null permits a skip.
-            if native_request is None:
-                Path(native_prefix).with_suffix('.skip').touch(mode=0o600, exist_ok=False)
-
-                return
+            if not (isinstance(capacity_projection, dict) and (capacity_projection.get('service') == 'input-worker')):
+                raise ValueError('Cannot check MolDeTr capacity. The provider must select input-worker in logs/projection.stdout.')
 
             capacity_probe(
                 native_prefix,
-                native_request,
+                capacity_native_request(rendered_deployment, capacity_projection),
                 ['-m', 'provider_core.deployment_capacity', 'binding'],
             )
         case ['require-capacity', result_path]:

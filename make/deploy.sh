@@ -13,11 +13,8 @@ deployment_admit() {
     deployment_probe projection
     deployment_plan python3 -B -m make.deployment native \
         "$rendered" "$run/inputs/native" "$run/logs/projection.stdout"
-    if [[ ! -f $run/inputs/native.skip ]]; then
-        deployment_probe native
-        deployment_plan python3 -B -m make.deployment require-capacity "$run/logs/native.stdout"
-    fi
-
+    deployment_probe native
+    deployment_plan python3 -B -m make.deployment require-capacity "$run/logs/native.stdout"
     deployment_probe config
 }
 
